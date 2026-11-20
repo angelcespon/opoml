@@ -64,6 +64,23 @@ def test_a4_expired_token_is_401(client, tokens):
     assert response.status_code == 401
 
 
+def test_a4_small_clock_skew_is_tolerated(client, tokens):
+    # Our clock 3 s behind Supabase: the token's iat is 3 s in the future.
+    response = client.get(
+        "/who", headers=tokens.header(iat=int(time.time()) + 3)
+    )
+
+    assert response.status_code == 200
+
+
+def test_a4_large_clock_skew_is_401(client, tokens):
+    response = client.get(
+        "/who", headers=tokens.header(iat=int(time.time()) + 60)
+    )
+
+    assert response.status_code == 401
+
+
 def test_a4_token_without_exp_is_401(client, tokens):
     assert client.get("/who", headers=tokens.header(exp=None)).status_code == 401
 

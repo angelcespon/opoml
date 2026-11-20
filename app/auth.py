@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 # the public key forge tokens, and "none" would accept unsigned tokens.
 ALLOWED_ALGORITHMS = ["ES256", "RS256"]
 AUDIENCE = "authenticated"
+# Clock skew tolerated between Supabase and this server. Without it, a token
+# issued a moment ago is rejected ("not yet valid") when our clock runs behind.
+LEEWAY_SECONDS = 5
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -81,6 +84,7 @@ def get_current_user_id(
             algorithms=ALLOWED_ALGORITHMS,
             audience=AUDIENCE,
             issuer=issuer,
+            leeway=LEEWAY_SECONDS,
             options={"require": ["exp", "sub"]},
         )
     except PyJWKClientConnectionError:
