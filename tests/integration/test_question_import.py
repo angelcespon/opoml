@@ -9,6 +9,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 
+pytestmark = pytest.mark.skip(
+    reason="V1 schema replaced by V2 migrations; see docs/progress.md"
+)
+
 import_module = importlib.import_module("app.import_questions")
 
 

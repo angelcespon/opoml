@@ -59,3 +59,32 @@ def database_engine():
         yield engine
     finally:
         engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def v2_schema():
+    """Local opoml_test with the V2 migrations applied once per session."""
+    from v2_support import make_test_engine, reset_and_migrate
+
+    engine = make_test_engine()
+    try:
+        with engine.begin() as connection:
+            reset_and_migrate(connection)
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def v2_db(v2_schema):
+    """A connection inside a transaction that is rolled back after the test.
+
+    Violations are tested inside SAVEPOINTs (see `rejected`), so the outer
+    transaction stays usable and no data survives between tests.
+    """
+    with v2_schema.connect() as connection:
+        transaction = connection.begin()
+        try:
+            yield connection
+        finally:
+            transaction.rollback()

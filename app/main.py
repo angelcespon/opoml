@@ -1,6 +1,9 @@
 # main.py
 
-from fastapi import FastAPI, HTTPException, Path
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException, Path
 from openai import APIError
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -8,6 +11,8 @@ from typing import Annotated
 import logging
 
 from app.database import engine
+from app.auth import get_current_user_id
+from app.me import MeRead, UnknownUserError, read_me
 from app.ask_document import answer_document
 from app.retrieval import DocumentEmptyError, DocumentNotFoundError
 from app.schemas import (
@@ -39,6 +44,20 @@ app = FastAPI(title="OpoML")
 @app.get("/")
 def root():
     return {"status": "ok", "service": "OpoML"}
+
+@app.get("/me", response_model=MeRead)
+def get_me(user_id: Annotated[UUID, Depends(get_current_user_id)]):
+    try:
+        # begin(): commit the lazily created profile, roll back on any error.
+        with engine.begin() as connection:
+            return read_me(connection, user_id, datetime.now(timezone.utc))
+    except UnknownUserError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
 
 @app.get("/topics", response_model=list[TopicRead])
 def list_topics():
