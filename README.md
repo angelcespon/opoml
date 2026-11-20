@@ -1,6 +1,6 @@
 # OpoML
 
-OpoML is a backend for competitive exam preparation. Students can ask questions about their study materials, generate multiple-choice questions, submit practice attempts, and review their results with explanations and source references.
+OpoML is a backend for competitive exam preparation. Students can ask questions about their study materials and generate reviewed multiple-choice questions with source references. V2 is turning this into a multi-user web application; practice attempts and result review are being rebuilt on the new schema.
 
 The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 
@@ -14,14 +14,13 @@ The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 
 ## Current features
 
-### Practice and performance
+### V2 foundation (in progress)
 
-- Create and retrieve topics.
-- Create questions with three to five options and one correct answer.
-- Retrieve questions without revealing their solutions.
-- Submit practice attempts, including unanswered questions.
-- Review results, explanations, and available document references.
-- Track cumulative performance by topic.
+- Versioned PostgreSQL schema in `supabase/migrations/` (documents, topics, questions, practices, jobs, per-user daily usage), with row-level security enabled.
+- Supabase Auth: the API verifies the access token with the project's public keys (JWKS).
+- `GET /me` returns the signed-in user's profile, preferences, and daily usage.
+
+The V0 practice API (topics, questions, attempts) and the question importer were removed in V2. They remain in the git history.
 
 ### Study materials and AI
 
@@ -31,25 +30,19 @@ The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 - Answer questions using semantic retrieval and source citations.
 - Generate question batches and review them with a separate model call.
 - Generate sets of up to 100 questions through the CLI, subject to available content and a batch limit.
-- Import accepted questions into a topic and retain their source references.
-- Prevent repeated imports of the same batch.
 
-The API supports generation of up to five questions per request. Larger sets currently use the CLI.
+Question generation and review run through the CLI. Saving generated questions through the API is being rebuilt for V2.
 
 ## Limitations
 
-- The application is intended for a single student. Authentication and a web interface are not implemented.
+- The API verifies Supabase Auth tokens, but the only user-facing endpoint is `GET /me`. There is no web interface yet, and documents are still processed through command-line scripts that target the V1 schema.
 - PDF ingestion currently uses command-line scripts. OCR and reliable extraction from complex layouts are not implemented.
 - Document queries use semantic search. Hybrid search and conversation history are not implemented.
 - Generated content can contain mistakes. Automated review checks questions and options against the sources but does not currently review explanations.
 - A generation request may return fewer questions than requested. Rejected questions are not automatically repaired.
 - Multi-batch generation runs sequentially. Progress is printed in the terminal; background jobs and automatic resume are not implemented.
 - Duplicate detection within a generated set compares normalized statements. It does not detect paraphrases.
-- Import protection identifies repeated batch content, not semantically equivalent questions. Reordering questions or options can change the batch fingerprint.
 - Repeating a generation request can incur additional API charges and produce another batch.
-- Accuracy is the percentage of correct answers out of all submitted questions, including unanswered ones. Exam-specific penalties are not applied.
-- Attempt summaries and answer correctness are stored at submission time. Review text, solution details, and source content are read from the current database records. Historical content versioning is not implemented.
-- Question editing and deletion are not exposed by the API.
 
 Source citations identify the material used to generate an answer. They do not establish that the material is accurate or up to date.
 
@@ -82,6 +75,8 @@ DB_NAME=postgres
 DB_USER=your-database-user
 DB_PASSWORD='your-database-password'
 
+SUPABASE_URL=https://your-project-ref.supabase.co
+
 OPENAI_API_KEY=your-openai-api-key
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_GENERATION_MODEL=your-generation-model
@@ -89,6 +84,8 @@ OPENAI_REVIEW_MODEL=your-review-model
 ```
 
 Use the database password configured for the Supabase project, not your Supabase account password.
+
+`SUPABASE_URL` is the project URL. The API uses it to fetch the public keys that verify access tokens (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`) and to check the token issuer. It is not a secret. The Supabase admin key is never needed by this API.
 
 `OPENAI_REVIEW_MODEL` is optional. If omitted, the reviewer uses `OPENAI_GENERATION_MODEL`.
 
@@ -100,14 +97,11 @@ Do not commit `.env`, `.env.test`, or files under `data/`. Configuration templat
 
 ### Application database
 
-For a new installation, execute these files in order in the Supabase SQL Editor:
+The schema is defined by timestamped migrations in `supabase/migrations/`, applied in filename order. Never edit a migration that has already been applied; add a new one.
 
-1. `sql/schema.sql`
-2. `sql/rag_schema.sql`
+Each migration is tested first against the local `opoml_test` database (see below) and only then applied to Supabase, for example with the Supabase CLI (`supabase link`, then `supabase db push`).
 
-The second file enables pgvector and creates the document, source-reference, and import-tracking tables.
-
-These files initialize an empty application schema. They are not migration scripts and should not be rerun in full against an existing installation.
+**Warning:** the first migration, `20261117000000_drop_v1_schema.sql`, drops the V1 tables. Do not apply it to a database whose V0/V1 data you want to keep.
 
 ## Run the API
 
@@ -125,32 +119,11 @@ python -m uvicorn app.main:app --reload
 | Method | Path | Description |
 |---|---|---|
 | GET | `/` | Return service information. |
-| GET | `/topics` | List topics. |
-| GET | `/topics/{topic_id}` | Retrieve a topic. |
-| GET | `/questions/{question_id}` | Retrieve a question without its solution. |
-| GET | `/attempts/{attempt_id}` | Retrieve a stored attempt summary. |
-| GET | `/attempts/{attempt_id}/review` | Retrieve answers, solutions, explanations, and source references. |
-| GET | `/topics/{topic_id}/performance` | Retrieve cumulative performance for a topic. |
-| POST | `/topics/validate` | Validate topic data without saving it. |
-| POST | `/topics` | Create a topic. |
-| POST | `/questions` | Create a question and its options. |
-| POST | `/attempts` | Submit and score a practice attempt. |
-| POST | `/documents/{document_id}/ask` | Answer a question using document sources. |
-| POST | `/documents/{document_id}/generate-questions` | Generate, review, and save up to five questions. |
+| GET | `/me` | Return the signed-in user's profile, preferences, and today's usage. Requires `Authorization: Bearer <Supabase access token>`. |
 
-For example, the generation endpoint accepts:
+`GET /me` creates the profile on the first authenticated request. Responses: `401` without a valid token (the same generic message for every cause), `503` if the Supabase keys cannot be fetched. The daily day is the calendar day in Europe/Madrid.
 
-```json
-{
-  "topic_id": 2,
-  "question_count": 3,
-  "option_count": 3
-}
-```
-
-Use an existing topic identifier. The response includes the number of accepted and inserted questions and their database identifiers.
-
-When submitting an attempt, `selected_option_id` must be the option's database identifier returned by the question endpoint, not its display position.
+The V0 endpoints (`/topics`, `/questions`, `/attempts`, `/documents/{id}/ask`, `/documents/{id}/generate-questions`) were removed and now return `404`.
 
 ## Import a study document
 
@@ -209,21 +182,7 @@ Without `--max-batches`, the limit is `ceil(question_count / 5) + 2`.
 
 Results are saved under `data/question_sets/`. A `partial` result means the requested count was not reached within the available budget and contexts. It can still contain usable questions.
 
-These commands generate and review questions but do not save them to the question tables.
-
-### Import accepted questions
-
-Replace the path and topic identifier with your own:
-
-```bash
-python -m app.import_questions \
-  data/question_sets/RUN_ID/result.json \
-  --topic-id 2
-```
-
-The importer saves questions, options, source references, and the import record in one transaction. If a write fails, the transaction is rolled back.
-
-Importing the same batch again returns `already_imported`. The importer is intended for trusted local output files; it does not independently prove that their contents passed automated review.
+These commands generate and review questions but do not save them to the database. The V0 importer was removed; saving generated questions will return with the V2 document pipeline.
 
 ## Tests
 
@@ -276,19 +235,7 @@ GRANT USAGE ON SCHEMA extensions TO opoml_test_user;
 "
 ```
 
-Load both schemas into the fresh test database:
-
-```bash
-psql -h 127.0.0.1 -p 5432 \
-  -U opoml_test_user -d opoml_test \
-  -W -v ON_ERROR_STOP=1 --single-transaction \
-  -f sql/schema.sql
-
-psql -h 127.0.0.1 -p 5432 \
-  -U opoml_test_user -d opoml_test \
-  -W -v ON_ERROR_STOP=1 \
-  -f sql/rag_schema.sql
-```
+No schema needs to be loaded by hand. At the start of the integration run, the test fixture drops and recreates the `public` schema of `opoml_test`, creates a minimal `auth.users` stand-in, and applies every file in `supabase/migrations/` in order. The role `opoml_test_user` must own the `public` schema, and PostgreSQL 15 or later with pgvector 0.5 or later is required.
 
 Copy the test configuration template:
 
@@ -314,7 +261,7 @@ Run them with:
 python -m pytest tests/integration/ -v
 ```
 
-They execute real SQL and cover the practice flow, question imports, duplicate-import protection, source references, and transaction rollback. Test data is cleaned up or rolled back.
+They apply the migrations and execute real SQL: the V2 integrity constraints (composite foreign keys, `CHECK`s, partial unique indexes, cascades) and `GET /me`. Each test runs inside a transaction that is rolled back afterwards.
 
 ### Complete test suite
 
