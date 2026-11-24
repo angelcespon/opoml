@@ -11,6 +11,14 @@ from cryptography.hazmat.primitives.asymmetric import ec
 TEST_SUPABASE_URL = "https://test-project.supabase.co"
 
 
+@pytest.fixture(autouse=True)
+def no_watchdog(monkeypatch):
+    """The job watchdog would connect to the real database when TestClient
+    starts the app. Tests never touch Supabase, so it stays off; the tests of
+    app/jobs.py call recover_stuck_jobs() directly."""
+    monkeypatch.setattr("app.jobs.WATCHDOG_ENABLED", False)
+
+
 class FakeJWKSClient:
     """Stands in for PyJWKClient: returns a fixed public key, or fails."""
 

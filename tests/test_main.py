@@ -18,10 +18,7 @@ def test_root():
 @pytest.mark.parametrize(
     "method, path",
     [
-        ("get", "/topics"),
-        ("get", "/topics/1"),
-        ("post", "/topics"),
-        ("post", "/topics/validate"),
+        # /topics is back in V2 step 2 (folders), so only V0-only paths remain.
         ("get", "/questions/1"),
         ("post", "/questions"),
         ("get", "/attempts/1"),

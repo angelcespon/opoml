@@ -1,17 +1,44 @@
 # main.py
 
+import asyncio
+import contextlib
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from app import jobs
 from app.auth import get_current_user_id
 from app.database import engine
+from app.documents import router as documents_router
 from app.me import MeRead, UnknownUserError, read_me
+from app.topics import router as topics_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # The watchdog re-runs abandoned background jobs: once at startup, then
+    # every minute (see app/jobs.py).
+    watchdog = (
+        asyncio.create_task(jobs.watchdog_loop())
+        if jobs.WATCHDOG_ENABLED
+        else None
+    )
+
+    yield
+
+    if watchdog is not None:
+        watchdog.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watchdog
+
 
 # Crear aplicación web
-app = FastAPI(title="OpoML")
+app = FastAPI(title="OpoML", lifespan=lifespan)
+app.include_router(topics_router)
+app.include_router(documents_router)
 
 # GET
 @app.get("/")

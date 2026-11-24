@@ -20,7 +20,7 @@ The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 - Supabase Auth: the API verifies the access token with the project's public keys (JWKS).
 - `GET /me` returns the signed-in user's profile, preferences, and daily usage.
 
-The V0 practice API (topics, questions, attempts) and the question importer were removed in V2. They remain in the git history.
+The V0 practice API (questions, attempts) and the question importer were removed in V2. They remain in the git history.
 
 ### Study materials and AI
 
@@ -35,7 +35,7 @@ Question generation and review run through the CLI. Saving generated questions t
 
 ## Limitations
 
-- The API verifies Supabase Auth tokens, but the only user-facing endpoint is `GET /me`. There is no web interface yet, and documents are still processed through command-line scripts that target the V1 schema.
+- The API verifies Supabase Auth tokens and offers the library (folders and PDF documents). Question generation, tests, and the web interface are not built yet. The command-line scripts in "Study materials" below (`import_document`, `ask_document`, the generation scripts) were written for the V1 schema and no longer match the V2 database.
 - PDF ingestion currently uses command-line scripts. OCR and reliable extraction from complex layouts are not implemented.
 - Document queries use semantic search. Hybrid search and conversation history are not implemented.
 - Generated content can contain mistakes. Automated review checks questions and options against the sources but does not currently review explanations.
@@ -76,6 +76,7 @@ DB_USER=your-database-user
 DB_PASSWORD='your-database-password'
 
 SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 
 OPENAI_API_KEY=your-openai-api-key
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
@@ -85,7 +86,11 @@ OPENAI_REVIEW_MODEL=your-review-model
 
 Use the database password configured for the Supabase project, not your Supabase account password.
 
-`SUPABASE_URL` is the project URL. The API uses it to fetch the public keys that verify access tokens (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`) and to check the token issuer. It is not a secret. The Supabase admin key is never needed by this API.
+`SUPABASE_URL` is the project URL. The API uses it to fetch the public keys that verify access tokens (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`) and to check the token issuer. It is not a secret.
+
+`SUPABASE_SERVICE_ROLE_KEY` **is** a secret: it can read and write every file in Storage and bypasses row-level security. The backend uses it only to store, download, sign, and delete the uploaded PDFs. Keep it in `.env`; it must never reach the frontend, a log, or a chat.
+
+Before uploading documents, create a **private** Storage bucket named `documents` in the Supabase dashboard (Storage → New bucket, leave "Public bucket" off).
 
 `OPENAI_REVIEW_MODEL` is optional. If omitted, the reviewer uses `OPENAI_GENERATION_MODEL`.
 
@@ -119,11 +124,29 @@ python -m uvicorn app.main:app --reload
 | Method | Path | Description |
 |---|---|---|
 | GET | `/` | Return service information. |
-| GET | `/me` | Return the signed-in user's profile, preferences, and today's usage. Requires `Authorization: Bearer <Supabase access token>`. |
+| GET | `/me` | Return the signed-in user's profile, preferences, and today's usage. |
+| GET | `/topics` | List the user's folders (flat list with `parent_id`). |
+| POST | `/topics` | Create a folder `{name, parent_id}`. |
+| PATCH | `/topics/{id}` | Rename and/or move a folder (`parent_id: null` moves it to the root). |
+| DELETE | `/topics/{id}` | Delete a folder and its subfolders. Documents are kept. |
+| POST | `/documents` | Upload a PDF (multipart field `file`). Returns `202`; processing runs in the background. |
+| GET | `/documents`, `/documents/{id}` | List documents / read one, with `status` (`processing`, `ready`, `failed`). |
+| PATCH | `/documents/{id}` | Rename a document. |
+| DELETE | `/documents/{id}` | Delete a document (see below). |
+| GET | `/documents/{id}/file` | A temporary (5 minutes) signed URL of the original PDF. |
+| GET | `/topics/{id}/documents?recursive=` | Documents of a folder, optionally including its subfolders. |
+| PUT, DELETE | `/topics/{id}/documents/{document_id}` | Link / unlink a document to a folder. |
 
-`GET /me` creates the profile on the first authenticated request. Responses: `401` without a valid token (the same generic message for every cause), `503` if the Supabase keys cannot be fetched. The daily day is the calendar day in Europe/Madrid.
+Every route except `/` requires `Authorization: Bearer <Supabase access token>`. A resource of another user answers `404`. Responses: `401` without a valid token (the same generic message for every cause), `503` if the Supabase keys cannot be fetched.
 
-The V0 endpoints (`/topics`, `/questions`, `/attempts`, `/documents/{id}/ask`, `/documents/{id}/generate-questions`) were removed and now return `404`.
+- **Folders:** names are 1–100 characters, unique among siblings (`409`), at most 5 levels deep (`422`); moving a folder into itself or its descendants is `422`.
+- **Upload:** only PDFs (`422`), up to 50 MB (`413`); the same file twice for the same user is `409`. The file is processed into 700-token chunks (70 shared) with embeddings. A scanned PDF without text, or an encrypted or corrupt one, ends as `failed` with a message; delete it to upload again. The `file` upload size is checked after the body is received, so a reverse proxy should also cap request bodies in production.
+- **Delete:** the PDF, chunks and embeddings are removed, and so are questions that never appeared in a test. Questions that did appear stay, deactivated and without embedding, together with the user's tests and statistics.
+- **Background jobs:** uploads create a row in `jobs`. A watchdog (at startup and every minute) re-runs jobs that stopped or never started, up to 3 attempts, and also retries file deletions that failed.
+
+`GET /me` creates the profile on the first authenticated request. The daily day is the calendar day in Europe/Madrid.
+
+The V0 endpoints (`/questions`, `/attempts`, `/topics/validate`, `/topics/{id}/performance`, `/documents/{id}/ask`, `/documents/{id}/generate-questions`) were removed and now return `404`.
 
 ## Import a study document
 
