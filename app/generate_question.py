@@ -3,14 +3,60 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 from random import shuffle
 
 from dotenv import load_dotenv
 from openai import OpenAI
+from pydantic import ValidationError
 
 from app.retrieval import get_generation_context
-from app.schemas import QuestionBatchResult
+from app.schemas import GeneratedQuestion, QuestionBatchResult
+
+# "Crossed answers" refer to other options, so they break when only some
+# options are shown and in a different order (docs/v2-design.md forbids them).
+_CROSSED_ANSWER = re.compile(
+    r"\b(todas|todos|ninguna|ninguno)\b[^.]{0,40}\b(anteriores|opciones|respuestas)\b"
+    r"|\b(todas|ambas|las dos|las tres)( son)? (correctas|ciertas|falsas|incorrectas)\b"
+    r"|\bninguna( es)? (correcta|cierta)\b"
+    r"|\bambas (respuestas|opciones)\b"
+    r"|\b(dos|tres) ((opciones|respuestas) )?anteriores\b"
+    r"|\b[a-e]\)? (y|e) (la )?[a-e]\)? son (correctas|ciertas|falsas|incorrectas)\b"
+    r"|^(las )?((opciones|respuestas) )?[a-e] (y|e) [a-e]\.?$"
+)
+
+
+def _normalized(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def candidate_issues(
+    question: GeneratedQuestion,
+    option_count: int,
+    available_ids: set[str],
+    seen_statements: set[str],
+) -> list[str]:
+    """Structural rules a candidate must meet beyond its schema."""
+    issues = []
+    options = [_normalized(option.content) for option in question.options]
+
+    if len(options) != option_count:
+        issues.append("El número de opciones no es el pedido.")
+
+    if len(options) != len(set(options)):
+        issues.append("Contiene opciones repetidas.")
+
+    if any(_CROSSED_ANSWER.search(option) for option in options):
+        issues.append("Contiene respuestas cruzadas entre opciones.")
+
+    if _normalized(question.statement) in seen_statements:
+        issues.append("El enunciado está repetido en el lote.")
+
+    if not set(question.source_ids).issubset(available_ids):
+        issues.append("Cita fuentes desconocidas.")
+
+    return issues
 
 
 INSTRUCTIONS = """
@@ -144,45 +190,35 @@ def generate_questions_from_context(
 
     cited_ids = set()
     seen_statements = set()
+    questions = []
+    rejected = []
 
-    for question in result.questions:
-        if len(question.options) != option_count:
-            raise RuntimeError(
-                "The generated option count does not match the request."
-            )
+    # Each candidate is judged on its own: a bad one is discarded with its
+    # reasons and the others go on.
+    for draft in result.questions:
+        try:
+            question = GeneratedQuestion.model_validate(draft.model_dump())
+        except ValidationError as error:
+            rejected.append({
+                "statement": draft.statement,
+                "issues": [item["msg"] for item in error.errors()],
+            })
+            continue
 
-        normalized_options = [
-            " ".join(option.content.casefold().split())
-            for option in question.options
-        ]
-
-        if len(normalized_options) != len(set(normalized_options)):
-            raise RuntimeError(
-                "A generated question contains duplicate options."
-            )
-
-        normalized_statement = " ".join(
-            question.statement.casefold().split()
+        issues = candidate_issues(
+            question, option_count, available_ids, seen_statements
         )
 
-        if normalized_statement in seen_statements:
-            raise RuntimeError(
-                "The batch contains duplicate question statements."
+        if issues:
+            rejected.append(
+                {"statement": question.statement, "issues": issues}
             )
+            continue
 
-        seen_statements.add(normalized_statement)
-
-        question_source_ids = set(question.source_ids)
-
-        if not question_source_ids.issubset(available_ids):
-            raise RuntimeError(
-                "A question cites unknown source identifiers."
-            )
-
-        cited_ids.update(question_source_ids)
-
-    for question in result.questions:
+        seen_statements.add(_normalized(question.statement))
+        cited_ids.update(question.source_ids)
         shuffle(question.options)
+        questions.append(question)
 
     sources = [
         {
@@ -206,11 +242,12 @@ def generate_questions_from_context(
     return {
         "document_id": document_id,
         "requested_count": question_count,
-        "generated_count": len(result.questions),
+        "generated_count": len(questions),
         "questions": [
             question.model_dump()
-            for question in result.questions
+            for question in questions
         ],
+        "rejected": rejected,
         "reason": result.reason,
         "sources": sources,
         "generation_model": response.model,

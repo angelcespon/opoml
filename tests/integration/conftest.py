@@ -100,6 +100,8 @@ API_MODULES = (
     "app.jobs",
     "app.documents",
     "app.process_document",
+    "app.practices",
+    "app.generation",
 )
 
 

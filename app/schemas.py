@@ -64,10 +64,30 @@ class GeneratedQuestion(QuestionContent):
         return self
 
 
+class OptionDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str
+    is_correct: bool
+
+
+class QuestionDraft(BaseModel):
+    """What the generator returns, before validation. It has no content rules
+    on purpose: each draft is validated on its own (as a GeneratedQuestion),
+    so one bad candidate does not discard the whole batch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    statement: str
+    explanation: str
+    options: list[OptionDraft]
+    source_ids: list[str]
+
+
 class QuestionBatchResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    questions: list[GeneratedQuestion] = Field(max_length=5)
+    questions: list[QuestionDraft] = Field(max_length=5)
     reason: str | None
 
     @model_validator(mode="after")
@@ -97,6 +117,11 @@ class QuestionReview(BaseModel):
     accepted: bool
     issues: list[str]
 
+    # Option numbers of the wrong options, from most to least plausible.
+    distractor_order: list[int]
+    # Overall quality, used to pick the best candidate.
+    score: int = Field(ge=1, le=5)
+
     @model_validator(mode="after")
     def require_consistent_verdict(self) -> Self:
         if self.accepted:
@@ -113,6 +138,11 @@ class QuestionReview(BaseModel):
             ):
                 raise ValueError(
                     "Accepted questions require an answer and evidence."
+                )
+
+            if not self.distractor_order:
+                raise ValueError(
+                    "Accepted questions require a distractor ranking."
                 )
 
         elif not self.issues:

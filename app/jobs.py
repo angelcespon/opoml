@@ -31,6 +31,7 @@ WATCHDOG_INTERVAL = 60  # seconds between watchdog passes
 WATCHDOG_ENABLED = True  # tests switch it off so the app never touches a database
 
 GENERIC_FAILURE = "Processing failed. Please try again."
+PRACTICE_FAILURE = "The test could not be generated. Please try again."
 
 
 class Job(NamedTuple):
@@ -39,6 +40,7 @@ class Job(NamedTuple):
     kind: str
     document_id: int | None
     attempt: int  # the token of this run
+    practice_id: int | None = None
 
 
 class PermanentJobError(Exception):
@@ -61,18 +63,27 @@ HANDLERS: dict[str, Callable[[Job], None]] = {}
 
 
 def enqueue(
-    connection, user_id: UUID, kind: str, document_id: int | None = None
+    connection,
+    user_id: UUID,
+    kind: str,
+    document_id: int | None = None,
+    practice_id: int | None = None,
 ) -> int:
     """Insert a queued job inside the caller's transaction."""
     return connection.execute(
         text(
             """
-            INSERT INTO public.jobs (user_id, kind, document_id)
-            VALUES (:user_id, :kind, :document_id)
+            INSERT INTO public.jobs (user_id, kind, document_id, practice_id)
+            VALUES (:user_id, :kind, :document_id, :practice_id)
             RETURNING id
             """
         ),
-        {"user_id": user_id, "kind": kind, "document_id": document_id},
+        {
+            "user_id": user_id,
+            "kind": kind,
+            "document_id": document_id,
+            "practice_id": practice_id,
+        },
     ).scalar_one()
 
 
@@ -88,7 +99,8 @@ def claim(job_id: int) -> Job | None:
                     started_at = COALESCE(started_at, now()),
                     heartbeat_at = now()
                 WHERE id = :job_id AND status = 'queued'
-                RETURNING id, user_id, kind, document_id, attempts
+                RETURNING id, user_id, kind, document_id, attempts,
+                          practice_id
                 """
             ),
             {"job_id": job_id},
@@ -134,8 +146,29 @@ def succeed(connection, job: Job) -> None:
         raise JobSupersededError
 
 
-def _mark_document_failed(connection, job_row, message: str) -> None:
-    if job_row.kind == "process_document":
+def _mark_target_failed(connection, job_row, message: str) -> None:
+    """Put what the job was building in `failed`.
+
+    A practice always gets the same generic text, whatever the cause, so no
+    detail of the AI provider reaches the user.
+    """
+    if job_row.kind == "generate_questions":
+        connection.execute(
+            text(
+                """
+                UPDATE public.practices
+                SET status = 'failed', error_message = :message
+                WHERE id = :practice_id AND user_id = :user_id
+                  AND status = 'generating'
+                """
+            ),
+            {
+                "message": PRACTICE_FAILURE,
+                "practice_id": job_row.practice_id,
+                "user_id": job_row.user_id,
+            },
+        )
+    elif job_row.kind == "process_document":
         connection.execute(
             text(
                 """
@@ -172,7 +205,7 @@ def fail(job: Job, error: str, document_message: str, retry: bool) -> str | None
                     heartbeat_at = NULL,
                     error = :error
                 WHERE id = :id AND status = 'running' AND attempts = :attempt
-                RETURNING status, kind, document_id, user_id
+                RETURNING status, kind, document_id, practice_id, user_id
                 """
             ),
             {
@@ -187,7 +220,7 @@ def fail(job: Job, error: str, document_message: str, retry: bool) -> str | None
             return None
 
         if row.status == "failed":
-            _mark_document_failed(connection, row, document_message)
+            _mark_target_failed(connection, row, document_message)
 
     return row.status
 
@@ -239,8 +272,9 @@ def run_job(job_id: int) -> None:
     except PermanentJobError as error:
         fail(job, error.message, error.message, retry=False)
     except Exception as error:
-        # Only the class name is stored: messages could quote document text.
-        logger.exception("Job %s failed", job.id)
+        # Only the class name is stored and logged: messages and tracebacks
+        # could quote document text.
+        logger.error("Job %s failed: %s", job.id, type(error).__name__)
         fail(job, type(error).__name__, GENERIC_FAILURE, retry=True)
 
 
@@ -263,7 +297,7 @@ def recover_stuck_jobs() -> list[int]:
         rows = connection.execute(
             text(
                 """
-                SELECT id, user_id, kind, document_id, status,
+                SELECT id, user_id, kind, document_id, practice_id, status,
                        attempts, max_attempts
                 FROM public.jobs
                 WHERE (status = 'running'
@@ -290,7 +324,7 @@ def recover_stuck_jobs() -> list[int]:
                     ),
                     {"id": row.id},
                 )
-                _mark_document_failed(connection, row, GENERIC_FAILURE)
+                _mark_target_failed(connection, row, GENERIC_FAILURE)
                 continue
 
             if row.status == "running":

@@ -40,6 +40,11 @@ attribution, useful distractors, and sufficient evidence.
 For rejected questions, explain concrete issues in Spanish.
 For accepted questions, return issues=[].
 
+In distractor_order, list the option numbers of every option other than your
+selected one, from the most plausible (hardest to rule out for a student who
+studied superficially) to the least plausible. Use [] if you selected none.
+In score, rate the overall question quality from 1 (poor) to 5 (excellent).
+
 Return exactly one review per question_number.
 Do not rewrite questions or assume any target acceptance rate.
 """
@@ -186,6 +191,18 @@ def review_questions(context: dict, batch: dict) -> dict:
                 "La respuesta del revisor no coincide con la marcada "
                 "por el generador."
             )
+
+        if review_item.accepted and selected_number is not None:
+            wrong_numbers = [
+                number
+                for number in range(1, len(question["options"]) + 1)
+                if number != selected_number
+            ]
+
+            if sorted(review_item.distractor_order) != wrong_numbers:
+                issues.append(
+                    "El orden de los distractores no es válido."
+                )
 
         source_id = review_item.evidence_source_id
         quote = review_item.evidence_quote
