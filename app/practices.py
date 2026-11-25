@@ -1,36 +1,56 @@
 # practices.py
 #
-# Tests ("practices"). Step 3: create a one-question test from one document and
-# read it. The solution never leaves the server here: no query of this module
-# reads is_correct, distractor_rank, the explanation or the source quote.
+# Tests ("practices"): estimate, create and read. The solution never leaves the
+# server here: no query of this module reads is_correct, distractor_rank, the
+# explanation or the source quote.
 
-from typing import Annotated
+from datetime import datetime, timezone
+from typing import Annotated, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from app import jobs
-from app import generation  # noqa: F401  (registers the job handler)
+from app import generation, jobs, usage
 from app.auth import get_current_user_id
 from app.database import engine
-from app.me import UnknownUserError, ensure_profile
+from app.me import PLAN_DAILY_LIMITS, UnknownUserError, ensure_profile, madrid_today
+from app.topics import require_topic
 
 router = APIRouter()
 
 UserId = Annotated[UUID, Depends(get_current_user_id)]
+Ids = Annotated[list[Annotated[int, Field(gt=0)]], Field(max_length=100)]
 
 
-class PracticeCreate(BaseModel):
+class Selection(BaseModel):
+    """Documents and/or folders (with their subfolders) to take content from."""
+
     model_config = ConfigDict(extra="forbid")
 
-    # Step 3 limits: exactly one document and one question.
-    document_ids: list[Annotated[int, Field(gt=0)]] = Field(
-        min_length=1, max_length=1
-    )
-    question_count: int = Field(ge=1, le=1)
+    document_ids: Ids = []
+    topic_ids: Ids = []
+
+    @model_validator(mode="after")
+    def require_something(self):
+        if not self.document_ids and not self.topic_ids:
+            raise ValueError("Send document_ids, topic_ids, or both.")
+
+        return self
+
+
+class PracticeCreate(Selection):
+    origin_topic_id: int | None = Field(default=None, gt=0)
+    question_count: int = Field(ge=1, le=generation.MAX_QUESTIONS_PER_TEST)
     option_count: int | None = Field(default=None, ge=3, le=5)
+
+
+class Estimate(BaseModel):
+    max_questions: int  # what could be created right now
+    available_chunks: int
+    remaining_today: int
+    ignored_documents: int  # in the chosen folders, but not ready
 
 
 class PracticeCreated(BaseModel):
@@ -61,52 +81,172 @@ class PracticeRead(BaseModel):
     questions: list[PracticeQuestionRead]
 
 
+class Resolved(NamedTuple):
+    document_ids: list[int]
+    chunk_count: int
+    ignored_documents: int
+
+    @property
+    def content_maximum(self) -> int:
+        return min(
+            generation.MAX_QUESTIONS_PER_TEST,
+            self.chunk_count * generation.MAX_QUESTIONS_PER_CHUNK,
+        )
+
+
+def resolve_selection(connection, user_id: UUID, body: Selection) -> Resolved:
+    """The ready documents of a selection.
+
+    A document asked for by id must be mine (404) and ready (409). Documents
+    found in folders that are not ready are skipped and counted. The rows are
+    locked FOR SHARE so none is deleted before the transaction ends.
+    """
+    for topic_id in body.topic_ids:
+        require_topic(connection, user_id, topic_id)
+
+    rows = connection.execute(
+        text(
+            """
+            WITH RECURSIVE tree AS (
+                SELECT id FROM public.topics
+                WHERE id = ANY(CAST(:topic_ids AS integer[]))
+                  AND user_id = :user_id
+                UNION
+                SELECT c.id FROM public.topics c
+                JOIN tree ON c.parent_id = tree.id
+                WHERE c.user_id = :user_id
+            )
+            SELECT d.id, d.status
+            FROM public.documents d
+            WHERE d.user_id = :user_id AND d.deleted_at IS NULL
+              AND (d.id = ANY(CAST(:document_ids AS integer[]))
+                   OR d.id IN (SELECT dt.document_id
+                               FROM public.document_topics dt
+                               WHERE dt.user_id = :user_id
+                                 AND dt.topic_id IN (SELECT id FROM tree)))
+            ORDER BY d.id
+            FOR SHARE OF d
+            """
+        ),
+        {
+            "user_id": user_id,
+            "document_ids": body.document_ids,
+            "topic_ids": body.topic_ids,
+        },
+    ).all()
+
+    status = {row.id: row.status for row in rows}
+
+    for document_id in body.document_ids:
+        if document_id not in status:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        if status[document_id] != "ready":
+            raise HTTPException(
+                status_code=409, detail="The document is not ready yet"
+            )
+
+    ready = [row.id for row in rows if row.status == "ready"]
+    chunk_count = connection.execute(
+        text(
+            "SELECT count(*) FROM public.document_chunks "
+            "WHERE document_id = ANY(CAST(:ids AS integer[]))"
+        ),
+        {"ids": ready},
+    ).scalar_one()
+
+    return Resolved(ready, chunk_count, len(rows) - len(ready))
+
+
+def read_profile(connection, user_id: UUID):
+    ensure_profile(connection, user_id)
+
+    return connection.execute(
+        text(
+            """
+            SELECT plan, default_option_count, default_correction_mode,
+                   default_penalty_mode, default_time_limit_seconds
+            FROM public.user_profiles WHERE user_id = :user_id
+            """
+        ),
+        {"user_id": user_id},
+    ).one()
+
+
+def _unknown_user() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Invalid or missing authentication token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+@router.post("/practices/estimate", response_model=Estimate)
+def estimate_practice(body: Selection, user_id: UserId):
+    try:
+        with engine.begin() as connection:
+            profile = read_profile(connection, user_id)
+            selection = resolve_selection(connection, user_id, body)
+            remaining = usage.remaining(
+                connection,
+                user_id,
+                madrid_today(datetime.now(timezone.utc)),
+                PLAN_DAILY_LIMITS[profile.plan],
+            )
+    except UnknownUserError:
+        raise _unknown_user()
+
+    return Estimate(
+        max_questions=min(selection.content_maximum, remaining),
+        available_chunks=selection.chunk_count,
+        remaining_today=remaining,
+        ignored_documents=selection.ignored_documents,
+    )
+
+
 @router.post("/practices", response_model=PracticeCreated, status_code=202)
 def create_practice(
     body: PracticeCreate, user_id: UserId, background_tasks: BackgroundTasks
 ):
-    document_id = body.document_ids[0]
-
     try:
+        # One transaction: any error below leaves nothing, reservation included.
         with engine.begin() as connection:
-            ensure_profile(connection, user_id)
-            profile = connection.execute(
-                text(
-                    """
-                    SELECT default_option_count, default_correction_mode,
-                           default_penalty_mode, default_time_limit_seconds
-                    FROM public.user_profiles WHERE user_id = :user_id
-                    """
-                ),
-                {"user_id": user_id},
-            ).one()
+            profile = read_profile(connection, user_id)
 
-            # FOR SHARE: the document cannot be deleted while we reference it.
-            document = connection.execute(
-                text(
-                    """
-                    SELECT status FROM public.documents
-                    WHERE id = :id AND user_id = :user_id AND deleted_at IS NULL
-                    FOR SHARE
-                    """
-                ),
-                {"id": document_id, "user_id": user_id},
-            ).one_or_none()
+            if body.origin_topic_id is not None:
+                require_topic(connection, user_id, body.origin_topic_id)
 
-            if document is None:
-                raise HTTPException(status_code=404, detail="Document not found")
+            selection = resolve_selection(connection, user_id, body)
 
-            has_chunks = connection.execute(
-                text(
-                    "SELECT 1 FROM public.document_chunks "
-                    "WHERE document_id = :id LIMIT 1"
-                ),
-                {"id": document_id},
-            ).first()
-
-            if document.status != "ready" or has_chunks is None:
+            if selection.chunk_count == 0:
                 raise HTTPException(
-                    status_code=409, detail="The document is not ready yet"
+                    status_code=409,
+                    detail="There is no processed content in the selection",
+                )
+
+            if body.question_count > selection.content_maximum:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "message": "The content allows fewer questions",
+                        "max_questions": selection.content_maximum,
+                    },
+                )
+
+            day = madrid_today(datetime.now(timezone.utc))
+            limit = PLAN_DAILY_LIMITS[profile.plan]
+
+            if not usage.reserve(
+                connection, user_id, day, body.question_count, limit
+            ):
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "message": "Daily question limit reached",
+                        "remaining": usage.remaining(
+                            connection, user_id, day, limit
+                        ),
+                    },
                 )
 
             # A custom penalty needs a value the profile does not store.
@@ -121,11 +261,11 @@ def create_practice(
                     INSERT INTO public.practices
                         (user_id, status, requested_question_count,
                          option_count, source_mode, correction_mode,
-                         penalty_mode, time_limit_seconds)
+                         penalty_mode, time_limit_seconds, origin_topic_id)
                     VALUES
                         (:user_id, 'generating', :question_count,
                          :option_count, 'generate', :correction_mode,
-                         :penalty_mode, :time_limit)
+                         :penalty_mode, :time_limit, :origin_topic_id)
                     RETURNING id
                     """
                 ),
@@ -138,6 +278,7 @@ def create_practice(
                     "correction_mode": profile.default_correction_mode,
                     "penalty_mode": penalty_mode,
                     "time_limit": profile.default_time_limit_seconds,
+                    "origin_topic_id": body.origin_topic_id,
                 },
             ).scalar_one()
             connection.execute(
@@ -148,24 +289,25 @@ def create_practice(
                     VALUES (:user_id, :practice_id, :document_id)
                     """
                 ),
-                {
-                    "user_id": user_id,
-                    "practice_id": practice_id,
-                    "document_id": document_id,
-                },
+                [
+                    {
+                        "user_id": user_id,
+                        "practice_id": practice_id,
+                        "document_id": document_id,
+                    }
+                    for document_id in selection.document_ids
+                ],
             )
             job_id = jobs.enqueue(
                 connection,
                 user_id,
                 "generate_questions",
                 practice_id=practice_id,
+                reserved_count=body.question_count,
+                reservation_day=day,
             )
     except UnknownUserError:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or missing authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unknown_user()
 
     background_tasks.add_task(jobs.run_job, job_id)
 
@@ -206,7 +348,8 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
 
         questions = []
 
-        for row in rows:
+        # While generating only the progress is shown (generated_count).
+        for row in rows if practice.status != "generating" else []:
             # Only id and content, in the stored (shuffled) display order.
             options = connection.execute(
                 text(
@@ -238,7 +381,7 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
         id=practice.id,
         status=practice.status,
         question_count=practice.requested_question_count,
-        generated_count=len(questions),
+        generated_count=len(rows),
         error_message=practice.error_message,
         questions=questions,
     )

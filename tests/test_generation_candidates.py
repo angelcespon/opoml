@@ -4,7 +4,7 @@ import pytest
 from fake_ai import CHUNK_TEXT, FakeAI, draft
 
 from app.generate_question import candidate_issues, generate_questions_from_context
-from app.generation import best_candidate, shown_positions
+from app.generation import ranked_candidates, shown_positions
 from app.schemas import GeneratedQuestion
 
 CONTEXT = {
@@ -108,19 +108,19 @@ def reviews(*pairs):
 @pytest.mark.parametrize(
     "marks, expected",
     [
-        (((True, 3), (True, 5)), "q2"),
-        (((True, 4), (True, 4)), "q1"),    # tie: the first
-        (((False, 5), (True, 1)), "q2"),   # rejected never wins
-        (((False, 5), (False, 4)), None),
-        ((), None),
+        (((True, 3), (True, 5)), ["q2", "q1"]),
+        (((True, 4), (True, 4)), ["q1", "q2"]),    # tie: original order
+        (((False, 5), (True, 1)), ["q2"]),         # rejected never appears
+        (((False, 5), (False, 4)), []),
+        ((), []),
     ],
 )
-def test_g3_the_best_accepted_candidate_is_chosen(marks, expected):
+def test_g3_accepted_candidates_are_ranked_best_first(marks, expected):
     questions = ["q1", "q2"][:len(marks)]
 
-    chosen = best_candidate(questions, reviews(*marks))
+    ranked = ranked_candidates(questions, reviews(*marks))
 
-    assert (chosen and chosen["question"]) == expected
+    assert [item["question"] for item in ranked] == expected
 
 
 # --- G4: which options are shown ---------------------------------------------

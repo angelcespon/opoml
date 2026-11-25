@@ -16,11 +16,13 @@
 import asyncio
 import logging
 import threading
+from datetime import date
 from typing import Callable, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import text
 
+from app import usage
 from app.database import engine
 
 logger = logging.getLogger(__name__)
@@ -68,13 +70,23 @@ def enqueue(
     kind: str,
     document_id: int | None = None,
     practice_id: int | None = None,
+    reserved_count: int = 0,
+    reservation_day: date | None = None,
 ) -> int:
-    """Insert a queued job inside the caller's transaction."""
+    """Insert a queued job inside the caller's transaction.
+
+    With a reservation_day the job holds `reserved_count` questions of that
+    day's limit until it ends (see app/usage.py).
+    """
     return connection.execute(
         text(
             """
-            INSERT INTO public.jobs (user_id, kind, document_id, practice_id)
-            VALUES (:user_id, :kind, :document_id, :practice_id)
+            INSERT INTO public.jobs
+                (user_id, kind, document_id, practice_id,
+                 reserved_count, reservation_day, reservation_status)
+            VALUES
+                (:user_id, :kind, :document_id, :practice_id,
+                 :reserved_count, :reservation_day, :reservation_status)
             RETURNING id
             """
         ),
@@ -83,6 +95,9 @@ def enqueue(
             "kind": kind,
             "document_id": document_id,
             "practice_id": practice_id,
+            "reserved_count": reserved_count,
+            "reservation_day": reservation_day,
+            "reservation_status": "none" if reservation_day is None else "held",
         },
     ).scalar_one()
 
@@ -125,6 +140,24 @@ def heartbeat(job: Job) -> bool:
     return updated == 1
 
 
+def require_ownership(connection, job: Job) -> None:
+    """Lock the job row for the caller's transaction, or raise
+    JobSupersededError if another run owns the job now."""
+    owned = connection.execute(
+        text(
+            """
+            SELECT 1 FROM public.jobs
+            WHERE id = :id AND status = 'running' AND attempts = :attempt
+            FOR UPDATE
+            """
+        ),
+        {"id": job.id, "attempt": job.attempt},
+    ).first()
+
+    if owned is None:
+        raise JobSupersededError
+
+
 def succeed(connection, job: Job) -> None:
     """Close the job as succeeded, in the caller's transaction.
 
@@ -147,19 +180,28 @@ def succeed(connection, job: Job) -> None:
 
 
 def _mark_target_failed(connection, job_row, message: str) -> None:
-    """Put what the job was building in `failed`.
+    """Close what the job was building after its last failure.
 
-    A practice always gets the same generic text, whatever the cause, so no
-    detail of the AI provider reaches the user.
+    A document is `failed`. A test with questions already saved is `ready`
+    (partial); without any it is `failed`, always with the same generic text,
+    so no detail of the AI provider reaches the user. The reservation of the
+    daily limit is settled: only the saved questions count.
     """
     if job_row.kind == "generate_questions":
         connection.execute(
             text(
                 """
-                UPDATE public.practices
-                SET status = 'failed', error_message = :message
-                WHERE id = :practice_id AND user_id = :user_id
-                  AND status = 'generating'
+                UPDATE public.practices p
+                SET status = CASE WHEN q.saved > 0 THEN 'ready'
+                                  ELSE 'failed' END,
+                    error_message = CASE WHEN q.saved > 0 THEN NULL
+                                         ELSE :message END
+                FROM (SELECT count(*) AS saved
+                      FROM public.practice_questions
+                      WHERE practice_id = :practice_id
+                        AND user_id = :user_id) q
+                WHERE p.id = :practice_id AND p.user_id = :user_id
+                  AND p.status = 'generating'
                 """
             ),
             {
@@ -168,6 +210,7 @@ def _mark_target_failed(connection, job_row, message: str) -> None:
                 "user_id": job_row.user_id,
             },
         )
+        usage.close_reservation(connection, job_row.id)
     elif job_row.kind == "process_document":
         connection.execute(
             text(
@@ -205,7 +248,7 @@ def fail(job: Job, error: str, document_message: str, retry: bool) -> str | None
                     heartbeat_at = NULL,
                     error = :error
                 WHERE id = :id AND status = 'running' AND attempts = :attempt
-                RETURNING status, kind, document_id, practice_id, user_id
+                RETURNING id, status, kind, document_id, practice_id, user_id
                 """
             ),
             {

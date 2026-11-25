@@ -4,6 +4,8 @@ database. OpenAI is simulated."""
 import logging
 from uuid import uuid4
 
+import httpx
+import openai
 import pytest
 from fake_ai import (
     CHUNK_TEXT,
@@ -38,8 +40,10 @@ def make_document(api, user, chunks=1, **overrides):
         builder = Builder(connection)
         document = builder.document(user.id, **overrides)
         chunk_ids = [
-            builder.chunk(document, number=n, content=CHUNK_TEXT,
-                          page_numbers=[n])
+            builder.chunk(
+                document, number=n, page_numbers=[n],
+                content=CHUNK_TEXT if chunks == 1 else f"{CHUNK_TEXT} [c{n}]",
+            )
             for n in range(1, chunks + 1)
         ]
 
@@ -222,11 +226,11 @@ def test_p2_a_generating_test_carries_no_solution_nor_questions(
     [
         {"question_count": 1},
         {"document_ids": [], "question_count": 1},
-        {"document_ids": [1, 2], "question_count": 1},
+        {"document_ids": [], "topic_ids": [], "question_count": 1},
         {"document_ids": [0], "question_count": 1},
         {"document_ids": [1]},
         {"document_ids": [1], "question_count": 0},
-        {"document_ids": [1], "question_count": 2},
+        {"document_ids": [1], "question_count": 101},
         {"document_ids": [1], "question_count": 1, "option_count": 2},
         {"document_ids": [1], "question_count": 1, "option_count": 6},
         {"document_ids": [1], "question_count": 1, "source_mode": "mix"},
@@ -338,7 +342,10 @@ def test_p5_an_ai_error_is_retried_and_then_fails_without_details(
     api, ai, caplog
 ):
     def boom():
-        raise RuntimeError("OPENAI-DETAIL quota exceeded " + CHUNK_TEXT)
+        raise openai.APIConnectionError(
+            message="OPENAI-DETAIL quota exceeded " + CHUNK_TEXT,
+            request=httpx.Request("POST", "https://api.openai.com"),
+        )
 
     ai.on_generate = boom
 

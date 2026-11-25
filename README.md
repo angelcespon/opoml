@@ -35,7 +35,7 @@ Question generation and review run through the CLI. Saving generated questions t
 
 ## Limitations
 
-- The API verifies Supabase Auth tokens and offers the library (folders and PDF documents). Tests are limited to creating and reading one question; answering, scoring, history, and the web interface are not built yet. The command-line scripts in "Study materials" below (`import_document`, `ask_document`, the generation scripts) were written for the V1 schema and no longer match the V2 database.
+- The API verifies Supabase Auth tokens and offers the library (folders and PDF documents). Tests can be generated and read; answering, scoring, history, and the web interface are not built yet. The command-line scripts in "Study materials" below (`import_document`, `ask_document`, the generation scripts) were written for the V1 schema and no longer match the V2 database.
 - PDF ingestion currently uses command-line scripts. OCR and reliable extraction from complex layouts are not implemented.
 - Document queries use semantic search. Hybrid search and conversation history are not implemented.
 - Generated content can contain mistakes. Automated review checks questions and options against the sources but does not currently review explanations.
@@ -94,6 +94,8 @@ Before uploading documents, create a **private** Storage bucket named `documents
 
 `OPENAI_REVIEW_MODEL` is optional. If omitted, the reviewer uses `OPENAI_GENERATION_MODEL`.
 
+Optionally set `OPENAI_PRICE_GENERATION_INPUT`, `..._GENERATION_OUTPUT`, `..._REVIEW_INPUT`, `..._REVIEW_OUTPUT`, and `..._EMBEDDING_INPUT` (USD per million tokens) to record an estimated cost for each generation job. A missing price counts as 0. Cached-input discounts are ignored, so the figure leans high.
+
 Choose models compatible with the structured-output and reasoning settings used by the scripts. The current database schema stores embeddings with 1536 dimensions.
 
 AI operations incur OpenAI API usage charges.
@@ -136,15 +138,20 @@ python -m uvicorn app.main:app --reload
 | GET | `/documents/{id}/file` | A temporary (5 minutes) signed URL of the original PDF. |
 | GET | `/topics/{id}/documents?recursive=` | Documents of a folder, optionally including its subfolders. |
 | PUT, DELETE | `/topics/{id}/documents/{document_id}` | Link / unlink a document to a folder. |
-| POST | `/practices` | Create a test: `{"document_ids": [id], "question_count": 1, "option_count": 3}`. Returns `202`; generation runs in the background. Limited to one document and one question for now. |
-| GET | `/practices/{id}` | State of the test (`generating`, `ready`, `failed`) and its questions, without the solution. |
+| POST | `/practices/estimate` | For `{"document_ids": [...], "topic_ids": [...]}`: the most questions possible now, available chunks, today's remaining limit, and documents skipped because they are not ready. |
+| POST | `/practices` | Create a test: `{"document_ids": [...], "topic_ids": [...], "question_count": 1-100, "option_count": 3-5}`. Returns `202`; generation runs in the background. |
+| GET | `/practices/{id}` | State (`generating`, `ready`, `failed`) and progress; once ready, the questions without the solution. |
 
 Every route except `/` requires `Authorization: Bearer <Supabase access token>`. A resource of another user answers `404`. Responses: `401` without a valid token (the same generic message for every cause), `503` if the Supabase keys cannot be fetched.
 
 - **Folders:** names are 1–100 characters, unique among siblings (`409`), at most 5 levels deep (`422`); moving a folder into itself or its descendants is `422`.
 - **Upload:** only PDFs (`422`), up to 50 MB (`413`); the same file twice for the same user is `409`. The file is processed into 700-token chunks (70 shared) with embeddings. A scanned PDF without text, or an encrypted or corrupt one, ends as `failed` with a message; delete it to upload again. The `file` upload size is checked after the body is received, so a reverse proxy should also cap request bodies in production.
 - **Delete:** the PDF, chunks and embeddings are removed, and so are questions that never appeared in a test. Questions that did appear stay, deactivated and without embedding, together with the user's tests and statistics.
-- **Question generation:** the chunk with the fewest questions yields two candidates with five options. Code checks their structure (no crossed answers such as "all of the above"), a second model solves them without seeing the marked answer, and the best accepted one is stored; the test shows 3, 4, or 5 options (the correct one plus the most plausible distractors). If none is accepted, the test is `failed`. The daily limit is not enforced yet.
+- **Selection:** documents by id (must be ready, `409`) and/or folders with their subfolders (documents not ready are skipped). A test takes at most one question per chunk, so asking for more than the content allows is `422` with `max_questions`.
+- **Daily limit:** 100 questions per day (Europe/Madrid). They are reserved atomically when the test is created (`429` with `remaining`) and settled when generation ends: only the questions actually stored count, and they are never refunded.
+- **Question generation:** up to four chunks at a time, those with the fewest questions first. Each yields two candidates with five options; code checks their structure (no crossed answers such as "all of the above"), a second model solves them without seeing the marked answer, and the best accepted one that is not a duplicate is stored. Chunks that yield nothing are replaced (at most 1.5 times the chunks needed). The test shows 3, 4, or 5 options: the correct one plus the most plausible distractors.
+- **Partial and failed tests:** with at least one question the test is `ready`, even if fewer than requested; with none it is `failed`. OpenAI errors are retried by the background job, which only generates what is missing.
+- **Duplicates:** an identical statement in the same document is always discarded. Similarity by embeddings exists but is off until its threshold is calibrated (`DUPLICATE_SIMILARITY_THRESHOLD` in `app/generation.py`).
 - **Background jobs:** uploads and tests create a row in `jobs`. A watchdog (at startup and every minute) re-runs jobs that stopped or never started, up to 3 attempts, and also retries file deletions that failed.
 
 `GET /me` creates the profile on the first authenticated request. The daily day is the calendar day in Europe/Madrid.
@@ -159,7 +166,8 @@ These scripts read everything from `.env` and never print its values. Besides th
 |---|---|
 | `bash scripts/check_me.sh` | A real access token against `GET /me`. |
 | `python scripts/check_storage.py` | Upload, download, signed URL, privacy, and deletion in Storage. |
-| `python scripts/check_generation.py` | PDF upload and one-question test with the real OpenAI API (small cost). Prints the chunk, the discarded candidates, and the question. |
+| `python scripts/check_generation.py [file.pdf] [--questions N] [--keep]` | PDF upload and test generation with the real OpenAI API (costs money; the text is sent to OpenAI). Prints each chunk, its discarded candidates, and its best question. |
+| `python scripts/list_similar_questions.py` | The most similar question pairs of the test user, to calibrate the duplicate threshold. |
 
 ## Import a study document
 

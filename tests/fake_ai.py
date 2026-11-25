@@ -6,6 +6,7 @@ only sees what the code sends. It "solves" by looking for the content RIGHT.
 """
 
 import json
+import re
 from types import SimpleNamespace
 
 SECRET_EXPLANATION = "EXPLICACION-SECRETA"
@@ -47,10 +48,22 @@ def good_review(question, score=3, **changes):
     return value
 
 
+def drafts_for(payload):
+    """Two candidates named after their chunk (a "[c3]" tag in its text), so
+    different chunks give different questions, as a real model would."""
+    tag = re.search(r"\[c(\d+)\]", payload["sources"][0]["text"])
+    suffix = f" (chunk {tag.group(1)})" if tag else ""
+
+    return [
+        draft(number, statement=f"Pregunta número {number}{suffix}?")
+        for number in (1, 2)
+    ]
+
+
 class FakeAI:
     def __init__(self, monkeypatch):
         self.requests = []  # (kind, instructions, payload)
-        self.drafts = [draft(1), draft(2)]
+        self.drafts = drafts_for  # a list, or a function of the payload
         # Second candidate scores higher by default.
         self.review = lambda question: good_review(
             question, score=2 + question["question_number"]
@@ -86,9 +99,12 @@ class FakeAI:
         if text_format.__name__ == "QuestionBatchResult":
             self.requests.append(("generate", instructions, payload))
             self.on_generate()
-            output = {"questions": self.drafts, "reason": None}
+            drafts = (
+                self.drafts(payload) if callable(self.drafts) else self.drafts
+            )
+            output = {"questions": drafts, "reason": None}
 
-            if len(self.drafts) < payload["question_count"]:
+            if len(drafts) < payload["question_count"]:
                 output["reason"] = "No hay más."
         else:
             self.requests.append(("review", instructions, payload))

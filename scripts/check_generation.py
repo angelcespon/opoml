@@ -1,19 +1,26 @@
-"""Manual check of step 3 with the REAL Supabase and OpenAI (costs a few cents).
+"""Manual check of question generation with the REAL Supabase and OpenAI (costs
+money: its text is sent to OpenAI).
 
-    python scripts/check_generation.py
+    python scripts/check_generation.py                     # sample text, 1 question
+    python scripts/check_generation.py notes.pdf --questions 5
+    python scripts/check_generation.py notes.pdf --questions 5 --keep
+
+--keep leaves the document in the account, so its questions can be compared
+with scripts/list_similar_questions.py.
 
 Everything comes from .env (SUPABASE_URL, SUPABASE_ANON_KEY,
 CHECK_USER_EMAIL, CHECK_USER_PASSWORD, SUPABASE_SERVICE_ROLE_KEY, OPENAI_*
 and DB_*). No value from .env, and never the token, is printed.
 
 It runs the API inside this process (no uvicorn, watchdog off) as the test
-user: uploads a short made-up PDF, creates a one-question test and prints the
-chunk used, the discarded candidates with their reasons and the question with
-its solution (this is a developer check; the API itself never returns it).
-At the end it deletes the PDF. The test and its question stay in that user's
-account.
+user: uploads the PDF, creates a test and prints, for every chunk used, the
+discarded candidates with their reasons and the accepted ones with their
+solution (this is a developer check; the API itself never returns it). At the
+end it deletes the PDF unless --keep. The test and its questions stay in that
+user's account and count for the daily limit.
 """
 
+import argparse
 import json
 import os
 import sys
@@ -109,13 +116,17 @@ def sign_in():
 
 def print_report(report):
     chunk = report.chunk
-    print("\n--- Chosen chunk")
-    print(f"chunk {chunk['chunk_number']} (id {chunk['chunk_id']}), "
+    print(f"\n=== Chunk {chunk['chunk_number']} (id {chunk['chunk_id']}), "
           f"pages {chunk['page_numbers']}")
-    print(chunk["content"][:400])
+    print(chunk["content"][:300])
 
-    print(f"\n--- Candidates: {report.candidate_count} | model: {report.model} | "
-          f"tokens in/out: {report.tokens_in}/{report.tokens_out}")
+    print(f"--- Candidates: {report.candidate_count} | model: {report.model} | "
+          f"tokens in/out: {report.spend.tokens_in}/{report.spend.tokens_out} | "
+          f"cost: ${report.spend.cost:.6f}")
+
+    if report.error is not None:
+        print(f"--- Error: {type(report.error).__name__}")
+
     print(f"--- Discarded: {len(report.rejected)}")
 
     for item in report.rejected:
@@ -123,13 +134,16 @@ def print_report(report):
         for issue in item["issues"]:
             print(f"    - {issue}")
 
-    if report.chosen is None:
-        print("\nNo candidate was accepted.")
+    if not report.accepted:
+        print("No candidate was accepted.")
         return
 
-    question, review = report.chosen["question"], report.chosen["review"]
+    # The first one is saved, unless it duplicates an existing question.
+    best = report.accepted[0]
+    question, review = best["question"], best["review"]
     order = review["distractor_order"]
-    print(f"\n--- Chosen question (score {review['score']})")
+    print(f"--- Best accepted candidate (score {review['score']}, "
+          f"{len(report.accepted)} accepted)")
     print(question["statement"])
 
     for number, option in enumerate(question["options"], start=1):
@@ -144,6 +158,15 @@ def print_report(report):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Real question generation check")
+    parser.add_argument("pdf", nargs="?", type=Path)
+    parser.add_argument("--questions", type=int, default=1)
+    parser.add_argument("--keep", action="store_true")
+    args = parser.parse_args()
+
+    if args.pdf is not None and not args.pdf.is_file():
+        stop("The PDF does not exist.")
+
     missing = [name for name in REQUIRED if not os.environ.get(name)]
 
     if missing:
@@ -162,16 +185,22 @@ def main():
     generate_candidates = generation.generate_candidates
 
     def capture(chunk):
-        reports.append(generate_candidates(chunk))
-        return reports[-1]
+        report = generate_candidates(chunk)  # runs in a worker thread
+        reports.append(report)
+        return report
 
     generation.generate_candidates = capture
 
     with TestClient(app) as api:
-        pdf = make_pdf(f"{TEXT} Referencia {uuid.uuid4()}.")
+        if args.pdf is None:
+            name = "check_generation.pdf"
+            pdf = make_pdf(f"{TEXT} Referencia {uuid.uuid4()}.")
+        else:
+            name, pdf = args.pdf.name, args.pdf.read_bytes()
+
         upload = api.post(
             "/documents",
-            files={"file": ("check_generation.pdf", pdf, "application/pdf")},
+            files={"file": (name, pdf, "application/pdf")},
             headers=headers,
         )
 
@@ -191,7 +220,10 @@ def main():
 
             created = api.post(
                 "/practices",
-                json={"document_ids": [document_id], "question_count": 1},
+                json={
+                    "document_ids": [document_id],
+                    "question_count": args.questions,
+                },
                 headers=headers,
             )
 
@@ -207,9 +239,17 @@ def main():
 
             print("\n--- GET /practices (what the user receives)")
             print(json.dumps(practice, ensure_ascii=False, indent=2))
+            usage = api.get("/me", headers=headers).json()["usage"]
+            print(f"\n--- Summary: {practice['generated_count']}/{args.questions} "
+                  f"questions, {len(reports)} chunks tried, "
+                  f"cost ${sum(r.spend.cost for r in reports):.6f}")
+            print(f"--- Daily usage: {usage}")
         finally:
-            deleted = api.delete(f"/documents/{document_id}", headers=headers)
-            print(f"\nTest PDF deleted: HTTP {deleted.status_code}")
+            if args.keep:
+                print(f"\nDocument {document_id} kept in the account.")
+            else:
+                deleted = api.delete(f"/documents/{document_id}", headers=headers)
+                print(f"\nDocument deleted: HTTP {deleted.status_code}")
 
     sys.exit(0 if practice["status"] == "ready" else 1)
 
