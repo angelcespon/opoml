@@ -21,9 +21,20 @@ For each question:
 - Check every alternative: missing information does not prove it false.
 - Preserve scope, subjects, prerequisites, exceptions, negations,
   and logical relationships.
-- Verify document and article attribution. Do not infer article ownership
-  from the containing document's filename.
+- Reject a statement that attributes a law or article the sources do not
+  show the passage to belong to.
 - Reject ambiguous, unsupported, misleading, or incomplete questions.
+- Reject a statement that is ambiguous to a student who cannot see the
+  sources and so does not know which norm is meant: "esta Ley", "el
+  artículo anterior", or a rule that could differ between norms with nothing
+  in the statement to pin it down. Not naming the law is not a fault by
+  itself.
+- Reject questions whose distractors give themselves away by their wording:
+  absolute qualifiers, or a length, style, or grammar unlike the rest.
+- Reject questions about a preamble, a statement of motives (exposición de
+  motivos), a table of contents, or an index.
+- Reject questions where the option you select stands out as clearly longer
+  or more detailed than the others.
 - Reject obviously absurd distractors and questions that repeat knowledge
   already tested by an earlier question.
 
@@ -83,7 +94,6 @@ def review_questions(context: dict, batch: dict) -> dict:
         raise RuntimeError("OpenAI configuration is missing.")
 
     payload = {
-        "document_name": context["document"]["filename"],
         "sources": [
             {
                 "source_id": source["source_id"],

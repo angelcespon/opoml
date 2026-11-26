@@ -18,7 +18,7 @@ from fake_ai import (
 from sqlalchemy import text
 from v2_support import Builder
 
-from app import jobs, process_document
+from app import generation, jobs, process_document
 from app.process_document import Embeddings
 
 
@@ -104,7 +104,7 @@ def test_p1_one_question_goes_through_the_whole_chain(api, ai):
                       "prompt_version, embedding IS NOT NULL, is_active "
                       "FROM public.questions")
     assert tuple(stored) == (
-        alice.id, document, "generator-model", "v2.0", True, True
+        alice.id, document, "generator-model", "v2.1", True, True
     )
     options = api.sql("SELECT id, content, is_correct, distractor_rank "
                       "FROM public.question_options ORDER BY position")
@@ -437,28 +437,30 @@ def new_source_chunk(api, practice_id):
                     "WHERE pq.practice_id = :p", p=practice_id)[0]
 
 
-def test_p7_the_chunk_with_fewest_active_questions_is_used(api, ai):
+def test_p7_earlier_questions_give_a_chunk_no_priority(api, ai, monkeypatch):
+    monkeypatch.setattr(generation, "shuffle_chunks", lambda chunks: None)
     alice = api.new_user()
     document, chunks = make_document(api, alice, chunks=3)
     add_question(api, alice, document, chunks[0])
-    add_question(api, alice, document, chunks[1])
-    # Inactive questions do not count as coverage.
-    add_question(api, alice, document, chunks[2], is_active=False)
-    add_question(api, alice, document, chunks[2], is_active=False)
+    add_question(api, alice, document, chunks[0])
 
     practice_id = create(api, alice, document).json()["id"]
 
-    assert new_source_chunk(api, practice_id) == chunks[2]
+    assert new_source_chunk(api, practice_id) == chunks[0]
 
 
-def test_p7_successive_tests_spread_over_the_document(api, ai):
+@pytest.mark.parametrize(
+    "draw, position",
+    [(lambda chunks: None, 0), (lambda chunks: chunks.reverse(), 2)],
+)
+def test_p7_the_draw_decides_the_chunk(api, ai, monkeypatch, draw, position):
+    monkeypatch.setattr(generation, "shuffle_chunks", draw)
     alice = api.new_user()
     document, chunks = make_document(api, alice, chunks=3)
 
-    used = [new_source_chunk(api, create(api, alice, document).json()["id"])
-            for _ in range(3)]
+    practice_id = create(api, alice, document).json()["id"]
 
-    assert sorted(used) == sorted(chunks)
+    assert new_source_chunk(api, practice_id) == chunks[position]
 
 
 # --- P8 / P11: option counts ------------------------------------------------------------------------------------------

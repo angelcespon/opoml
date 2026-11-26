@@ -98,7 +98,7 @@ def sent_to_reviewer(monkeypatch, question):
 def test_g2_the_reviewer_receives_only_statement_options_and_sources(monkeypatch):
     instructions, payload = sent_to_reviewer(monkeypatch, draft(1))
 
-    assert set(payload) == {"document_name", "sources", "questions"}
+    assert set(payload) == {"sources", "questions"}  # never the file name
     assert set(payload["questions"][0]) == {
         "question_number", "statement", "options", "source_ids"
     }

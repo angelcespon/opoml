@@ -465,24 +465,57 @@ def test_w1_each_question_comes_from_a_different_chunk(api, ai):
     assert_no_solution(response)
 
 
-def test_w2_a_chunk_that_gives_nothing_is_replaced(api, ai):
+@pytest.fixture
+def in_order(monkeypatch):
+    """The draw leaves the chunks in the order they were created."""
+    monkeypatch.setattr(generation, "shuffle_chunks", lambda chunks: None)
+
+
+def test_w2_a_chunk_that_gives_nothing_is_replaced(api, ai, in_order):
     ai.review = reject_chunks(1)
     alice, document, chunks = world(api)
 
     practice_id = start(api, alice, 2, [document])
 
     assert read(api, alice, practice_id).json()["generated_count"] == 2
+    assert sorted(chunk_tag(p) for p in generator_calls(ai)) == [1, 2, 3]
     assert sorted(used_chunks(api)) == sorted(chunks[1:])
 
 
-def test_w3_at_most_one_and_a_half_times_the_chunks_are_tried(api, ai):
+def test_w3_at_most_twice_the_chunks_needed_are_tried(api, ai):
     ai.review = reject
     alice, document, _ = world(api, chunks=10)
 
     practice_id = start(api, alice, 3, [document])
 
-    assert len(generator_calls(ai)) == 5  # ceil(1.5 * 3)
+    assert len(generator_calls(ai)) == 6  # 2 * 3
     assert read(api, alice, practice_id).json()["status"] == "failed"
+
+
+@pytest.mark.parametrize("per_chunk", [1, 2])
+def test_w9_a_chunk_that_gave_nothing_is_not_asked_again(
+    api, ai, monkeypatch, per_chunk
+):
+    monkeypatch.setattr(generation, "MAX_QUESTIONS_PER_CHUNK", per_chunk)
+    monkeypatch.setattr(generation, "MAX_PARALLEL_CHUNKS", 1)
+    ai.review = reject
+    alice, document, _ = world(api, chunks=3)
+
+    start(api, alice, 3, [document])
+
+    assert sorted(chunk_tag(p) for p in generator_calls(ai)) == [1, 2, 3]
+
+
+def test_c5_a_missing_price_is_warned_once(api, ai, monkeypatch, caplog):
+    monkeypatch.setattr(generation, "_warned_prices", set())
+    alice, document, _ = world(api, chunks=3)
+
+    with caplog.at_level(logging.WARNING, logger="app.generation"):
+        start(api, alice, 3, [document])
+
+    warned = [r.getMessage() for r in caplog.records
+              if "OPENAI_PRICE" in r.getMessage()]
+    assert len(warned) == len(set(warned)) == 5
 
 
 def test_w4_no_call_is_paid_for_a_question_that_would_not_be_used(api, ai):
@@ -694,8 +727,10 @@ def test_c1_cost_and_tokens_of_every_call_are_added_up(api, ai, monkeypatch):
 
 
 def test_c2_without_prices_the_tokens_are_kept_and_the_cost_is_zero(
-    api, ai, caplog
+    api, ai, monkeypatch, caplog
 ):
+    # Warnings are given once per process: forget those of earlier tests.
+    monkeypatch.setattr(generation, "_warned_prices", set())
     alice, document, _ = world(api, chunks=1)
 
     with caplog.at_level(logging.WARNING):

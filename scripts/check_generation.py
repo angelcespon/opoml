@@ -4,9 +4,11 @@ money: its text is sent to OpenAI).
     python scripts/check_generation.py                     # sample text, 1 question
     python scripts/check_generation.py notes.pdf --questions 5
     python scripts/check_generation.py notes.pdf --questions 5 --keep
+    python scripts/check_generation.py --document 2 --questions 5
 
 --keep leaves the document in the account, so its questions can be compared
-with scripts/list_similar_questions.py.
+with scripts/list_similar_questions.py. --document uses one already there
+(uploading the same PDF twice is rejected) and never deletes it.
 
 Everything comes from .env (SUPABASE_URL, SUPABASE_ANON_KEY,
 CHECK_USER_EMAIL, CHECK_USER_PASSWORD, SUPABASE_SERVICE_ROLE_KEY, OPENAI_*
@@ -24,6 +26,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -157,12 +160,39 @@ def print_report(report):
     print(f"Source quote: {review['evidence_quote']}")
 
 
+def correct_is_longest(item):
+    """Whether the right answer stands out by length alone."""
+    options = item["question"]["options"]
+    correct = item["review"]["correct_option_number"] - 1
+    length = len(options[correct]["content"])
+
+    return all(
+        length > len(option["content"])
+        for number, option in enumerate(options)
+        if number != correct
+    )
+
+
+def print_summary(reports, practice, wanted, seconds):
+    best = [report.accepted[0] for report in reports if report.accepted]
+    print(f"\n--- Chunks tried: {len(reports)} | questions obtained: "
+          f"{practice['generated_count']} of {wanted}")
+    print(f"--- Correct answer is the longest option: "
+          f"{sum(map(correct_is_longest, best))} of {len(best)}")
+    print(f"--- Time: {seconds:.1f} s | "
+          f"cost ${sum(r.spend.cost for r in reports):.6f}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Real question generation check")
     parser.add_argument("pdf", nargs="?", type=Path)
     parser.add_argument("--questions", type=int, default=1)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--document", type=int)
     args = parser.parse_args()
+
+    if args.document is not None and args.pdf is not None:
+        stop("Give a PDF or --document, not both.")
 
     if args.pdf is not None and not args.pdf.is_file():
         stop("The PDF does not exist.")
@@ -192,32 +222,44 @@ def main():
     generation.generate_candidates = capture
 
     with TestClient(app) as api:
-        if args.pdf is None:
-            name = "check_generation.pdf"
-            pdf = make_pdf(f"{TEXT} Referencia {uuid.uuid4()}.")
-        else:
-            name, pdf = args.pdf.name, args.pdf.read_bytes()
+        document_id = args.document
 
-        upload = api.post(
-            "/documents",
-            files={"file": (name, pdf, "application/pdf")},
-            headers=headers,
-        )
+        if document_id is None:
+            if args.pdf is None:
+                name = "check_generation.pdf"
+                pdf = make_pdf(f"{TEXT} Referencia {uuid.uuid4()}.")
+            else:
+                name, pdf = args.pdf.name, args.pdf.read_bytes()
 
-        if upload.status_code != 202:
-            stop(f"Upload failed: HTTP {upload.status_code} {upload.text}")
+            upload = api.post(
+                "/documents",
+                files={"file": (name, pdf, "application/pdf")},
+                headers=headers,
+            )
 
-        document_id = upload.json()["id"]
+            if upload.status_code != 202:
+                stop(f"Upload failed: HTTP {upload.status_code} {upload.text}")
+
+            document_id = upload.json()["id"]
+
+        # Only what this run uploaded is ever deleted.
+        keep = args.keep or args.document is not None
 
         try:
             # In-process, the background job has already run at this point.
-            document = api.get(f"/documents/{document_id}", headers=headers).json()
+            response = api.get(f"/documents/{document_id}", headers=headers)
+
+            if response.status_code != 200:
+                stop(f"GET /documents: HTTP {response.status_code}")
+
+            document = response.json()
             print(f"Document {document_id}: {document['status']}, "
                   f"{document['chunk_count']} chunk(s)")
 
             if document["status"] != "ready":
                 stop(f"Not ready: {document['error_message']}")
 
+            started = time.monotonic()
             created = api.post(
                 "/practices",
                 json={
@@ -230,6 +272,8 @@ def main():
             if created.status_code != 202:
                 stop(f"POST /practices: HTTP {created.status_code} {created.text}")
 
+            # In-process, the POST returns once the generation job has run.
+            seconds = time.monotonic() - started
             practice = api.get(
                 f"/practices/{created.json()['id']}", headers=headers
             ).json()
@@ -240,12 +284,10 @@ def main():
             print("\n--- GET /practices (what the user receives)")
             print(json.dumps(practice, ensure_ascii=False, indent=2))
             usage = api.get("/me", headers=headers).json()["usage"]
-            print(f"\n--- Summary: {practice['generated_count']}/{args.questions} "
-                  f"questions, {len(reports)} chunks tried, "
-                  f"cost ${sum(r.spend.cost for r in reports):.6f}")
+            print_summary(reports, practice, args.questions, seconds)
             print(f"--- Daily usage: {usage}")
         finally:
-            if args.keep:
+            if keep:
                 print(f"\nDocument {document_id} kept in the account.")
             else:
                 deleted = api.delete(f"/documents/{document_id}", headers=headers)

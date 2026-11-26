@@ -33,8 +33,8 @@ GENERATED_OPTION_COUNT = 5  # always 5; fewer are *shown* if the test asks so
 MAX_QUESTIONS_PER_CHUNK = 1  # per test, to spread it over the whole content
 MAX_QUESTIONS_PER_TEST = 100
 MAX_PARALLEL_CHUNKS = 4
-REPLACEMENT_FACTOR = 1.5  # chunks tried at most per missing question
-PROMPT_VERSION = "v2.0"  # bump when a prompt of generator or reviewer changes
+REPLACEMENT_FACTOR = 2  # chunks tried at most per missing question
+PROMPT_VERSION = "v2.1"  # bump when a prompt of generator or reviewer changes
 
 # Cosine similarity from which a candidate counts as a duplicate of an active
 # question of the same document. None = off: it is calibrated with real pairs
@@ -49,6 +49,7 @@ PRICE_VARIABLES = {
     "review": ("OPENAI_PRICE_REVIEW_INPUT", "OPENAI_PRICE_REVIEW_OUTPUT"),
     "embedding": ("OPENAI_PRICE_EMBEDDING_INPUT", None),
 }
+_warned_prices: set[str] = set()  # one warning per variable and process
 
 
 @dataclass
@@ -71,7 +72,10 @@ def _cost(variable: str | None, tokens: int) -> Decimal:
     try:
         price = Decimal(os.environ[variable])
     except (KeyError, InvalidOperation):
-        logger.warning("%s is missing or invalid: counted as 0", variable)
+        if variable not in _warned_prices:
+            _warned_prices.add(variable)
+            logger.warning("%s is missing or invalid: counted as 0", variable)
+
         return Decimal(0)
 
     return price * tokens / 1_000_000
@@ -227,10 +231,15 @@ def _read_work(job: jobs.Job):
     return practice, saved, chunks
 
 
+def shuffle_chunks(chunks: list) -> None:
+    """The draw of a test: every order equally likely."""
+    random.shuffle(chunks)
+
+
 def usable_chunks(connection, user_id, practice_id: int) -> list[dict]:
-    """Chunks of the test's documents that can still give it a question,
-    those with the fewest active questions first (ties at random)."""
-    rows = connection.execute(
+    """Chunks of the test's documents that can still give it a question, in
+    uniformly random order (earlier tests do not count)."""
+    result = connection.execute(
         text(
             """
             SELECT c.id AS chunk_id, c.chunk_number, c.page_numbers,
@@ -246,19 +255,15 @@ def usable_chunks(connection, user_id, practice_id: int) -> list[dict]:
             JOIN public.documents d
               ON d.id = pd.document_id AND d.user_id = pd.user_id
             JOIN public.document_chunks c ON c.document_id = d.id
-            LEFT JOIN public.question_sources s ON s.chunk_id = c.id
-            LEFT JOIN public.questions q
-                   ON q.id = s.question_id
-                  AND q.user_id = d.user_id
-                  AND q.is_active
             WHERE pd.practice_id = :practice_id AND pd.user_id = :user_id
               AND d.deleted_at IS NULL AND d.status = 'ready'
-            GROUP BY c.id, d.id
-            ORDER BY count(q.id), random()
+            ORDER BY c.id
             """
         ),
         {"practice_id": practice_id, "user_id": user_id},
-    ).mappings().all()
+    )
+    rows = list(result.mappings().all())
+    shuffle_chunks(rows)
 
     # One entry per question a chunk may still give.
     return [
@@ -532,7 +537,7 @@ def generate_questions(job: jobs.Job) -> None:
     practice, saved, chunks = _read_work(job)
     missing = practice.requested - saved
     # Replacement: chunks that give nothing are made up for with others, up to
-    # 1.5 times the chunks needed (per run).
+    # REPLACEMENT_FACTOR times the chunks needed (per run).
     queue = chunks[: math.ceil(REPLACEMENT_FACTOR * missing)]
     error = None
     running = set()
@@ -563,6 +568,11 @@ def generate_questions(job: jobs.Job) -> None:
                     error = error or report.error
                 elif _save_question(job, practice, report):
                     saved += 1
+                else:
+                    # A chunk that gave nothing is not asked again in this run.
+                    # (Not remembered by a retry: there is no column for it.)
+                    barren = report.chunk["chunk_id"]
+                    queue = [c for c in queue if c["chunk_id"] != barren]
 
     if error is not None:
         raise error
