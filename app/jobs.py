@@ -140,6 +140,23 @@ def heartbeat(job: Job) -> bool:
     return updated == 1
 
 
+def closed_by_this_run(job: Job) -> bool:
+    """True if this very attempt already finished the job. Only the handler of
+    a run sets `succeeded`, and only under its own attempt number."""
+    with engine.connect() as connection:
+        closed = connection.execute(
+            text(
+                """
+                SELECT 1 FROM public.jobs
+                WHERE id = :id AND status = 'succeeded' AND attempts = :attempt
+                """
+            ),
+            {"id": job.id, "attempt": job.attempt},
+        ).first()
+
+    return closed is not None
+
+
 def require_ownership(connection, job: Job) -> None:
     """Lock the job row for the caller's transaction, or raise
     JobSupersededError if another run owns the job now."""
@@ -288,7 +305,12 @@ class _Heartbeat:
         while not self._stop.wait(HEARTBEAT_INTERVAL):
             try:
                 if not heartbeat(self.job):
-                    logger.warning("Job %s lost to another run", self.job.id)
+                    # A beat can arrive while the handler is closing the job:
+                    # it is not running any more, but nobody took it.
+                    if not closed_by_this_run(self.job):
+                        logger.warning(
+                            "Job %s lost to another run", self.job.id
+                        )
                     return
             except Exception:
                 # A database hiccup: keep trying on the next tick.

@@ -1,6 +1,7 @@
 """J1-J12: background jobs (app/jobs.py) against the local opoml_test database."""
 
 import asyncio
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -240,6 +241,30 @@ def test_j8_the_heartbeat_ticks_while_the_handler_works_and_then_stops(
     last = row(db, job.id)["heartbeat_at"]
     time.sleep(0.2)
     assert row(db, job.id)["heartbeat_at"] == last
+
+
+@pytest.mark.parametrize("change, warned", [
+    ("status = 'succeeded'", False),            # this attempt closed it
+    ("status = 'succeeded', attempts = 2", True),  # another run did
+    ("status = 'failed'", True),                # e.g. closed by a watchdog
+    ("status = 'queued'", True),
+])
+def test_j13_a_beat_after_the_close_by_the_same_attempt_is_silent(
+    db, monkeypatch, caplog, change, warned
+):
+    monkeypatch.setattr(jobs, "HEARTBEAT_INTERVAL", 0.05)
+    job = jobs.claim(make_job(db).id)
+
+    with caplog.at_level(logging.WARNING, logger="app.jobs"):
+        with jobs._Heartbeat(job):
+            with db.begin() as connection:
+                connection.execute(
+                    text(f"UPDATE public.jobs SET {change} WHERE id = :id"),
+                    {"id": job.id},
+                )
+            time.sleep(0.3)  # several beats arrive while still "working"
+
+    assert ("lost to another run" in caplog.text) is warned
 
 
 def test_j9_an_unexpected_error_requeues_and_stores_only_its_class(
