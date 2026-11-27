@@ -102,6 +102,8 @@ API_MODULES = (
     "app.process_document",
     "app.practices",
     "app.generation",
+    "app.attempts",
+    "app.history",
 )
 
 

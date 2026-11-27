@@ -211,9 +211,14 @@ def test_p2_a_generating_test_carries_no_solution_nor_questions(
 
     response = read(api, alice, practice_id)
 
-    assert response.json() == {
+    body = response.json()
+    assert body.pop("server_now")
+    assert body == {
         "id": practice_id, "status": "generating", "question_count": 1,
         "generated_count": 0, "error_message": None, "questions": [],
+        "correction_mode": "end", "penalty_mode": "standard",
+        "time_limit_seconds": None, "started_at": None, "deadline_at": None,
+        "submit_reason": None,
     }
     assert_no_solution(response)
 

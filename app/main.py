@@ -10,9 +10,11 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException
 
 from app import jobs
+from app.attempts import router as attempts_router
 from app.auth import get_current_user_id
 from app.database import engine
 from app.documents import router as documents_router
+from app.history import router as history_router
 from app.me import MeRead, UnknownUserError, read_me
 from app.practices import router as practices_router
 from app.topics import router as topics_router
@@ -41,6 +43,8 @@ app = FastAPI(title="OpoML", lifespan=lifespan)
 app.include_router(topics_router)
 app.include_router(documents_router)
 app.include_router(practices_router)
+app.include_router(attempts_router)
+app.include_router(history_router)
 
 # GET
 @app.get("/")

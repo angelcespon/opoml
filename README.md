@@ -139,8 +139,14 @@ python -m uvicorn app.main:app --reload
 | GET | `/topics/{id}/documents?recursive=` | Documents of a folder, optionally including its subfolders. |
 | PUT, DELETE | `/topics/{id}/documents/{document_id}` | Link / unlink a document to a folder. |
 | POST | `/practices/estimate` | For `{"document_ids": [...], "topic_ids": [...]}`: the most questions possible now, available chunks, today's remaining limit, documents skipped because they are not ready, and `few_chunks` (under 15 chunks: the test may come out incomplete). |
-| POST | `/practices` | Create a test: `{"document_ids": [...], "topic_ids": [...], "question_count": 1-100, "option_count": 3-5}`. Returns `202`; generation runs in the background. |
-| GET | `/practices/{id}` | State (`generating`, `ready`, `failed`) and progress; once ready, the questions without the solution. |
+| POST | `/practices` | Create a test: `{"document_ids": [...], "topic_ids": [...], "question_count": 1-100, "option_count": 3-5, "time_limit_seconds": 1-10800 or null, "penalty_mode": "none" or "standard"}`. Returns `202`; generation runs in the background. |
+| GET | `/practices?status=&limit=&offset=` | The user's tests, newest first, with their results. |
+| GET | `/practices/{id}` | State, progress, deadline and server time; the questions without the solution. |
+| POST | `/practices/{id}/start` | Start a ready test; the clock starts here. |
+| PUT | `/practices/{id}/questions/{question_id}/answer` | Save `{"option_id": n}`, or remove it with `null`. |
+| PATCH | `/practices/{id}/questions/{question_id}` | Flag as doubtful `{"is_flagged": true}`. |
+| POST | `/practices/{id}/submit` | Grade the test and return the result. |
+| GET | `/practices/{id}/review` | Answers, solution, explanation and source; `409` until submitted. |
 
 Every route except `/` requires `Authorization: Bearer <Supabase access token>`. A resource of another user answers `404`. Responses: `401` without a valid token (the same generic message for every cause), `503` if the Supabase keys cannot be fetched.
 
@@ -152,6 +158,9 @@ Every route except `/` requires `Authorization: Bearer <Supabase access token>`.
 - **Question generation:** up to four chunks at a time, drawn uniformly at random. Each yields two candidates with five options; code checks their structure (no crossed answers such as "all of the above") and their statements (no references to the source text, no law that the chunk does not name), a second model solves them without seeing the marked answer, and the best accepted one that is not a duplicate is stored. The file name is never sent to the models. Chunks that yield nothing are replaced; once no untried chunk is left, those whose candidates were all rejected get one more try (at most three times the chunks needed, second tries included). The test shows 3, 4, or 5 options: the correct one plus the most plausible distractors.
 - **Partial and failed tests:** with at least one question the test is `ready`, even if fewer than requested; with none it is `failed`. OpenAI errors are retried by the background job, which only generates what is missing.
 - **Duplicates:** an identical statement in the same document is always discarded. Similarity by embeddings exists but is off until its threshold is calibrated (`DUPLICATE_SIMILARITY_THRESHOLD` in `app/generation.py`).
+- **Time limit of a new test:** leaving `time_limit_seconds` out and sending `null` are different. Left out, the test takes the user's preferred time from the profile (which may be no limit). `null` means no limit for this test, whatever the profile says. `penalty_mode` left out (or `null`) takes the profile's.
+- **Taking a test:** with a time limit the questions are hidden until the test starts. Answers are only accepted while it is in progress and before the deadline (`409` otherwise). A test past its deadline counts as submitted by timeout, at the deadline; it is graded by the first write on it, its review, or the watchdog (reads write nothing). Submitting twice returns the same result.
+- **Score:** out of 10 over the questions the test really has, never negative. With the standard penalty each error takes away 1/(options − 1) of a right answer; blanks do not subtract.
 - **Background jobs:** uploads and tests create a row in `jobs`. A watchdog (at startup and every minute) re-runs jobs that stopped or never started, up to 3 attempts, and also retries file deletions that failed.
 
 `GET /me` creates the profile on the first authenticated request. The daily day is the calendar day in Europe/Madrid.

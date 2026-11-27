@@ -5,7 +5,7 @@
 # explanation or the source quote.
 
 from datetime import datetime, timezone
-from typing import Annotated, NamedTuple
+from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path
@@ -44,6 +44,9 @@ class PracticeCreate(Selection):
     origin_topic_id: int | None = Field(default=None, gt=0)
     question_count: int = Field(ge=1, le=generation.MAX_QUESTIONS_PER_TEST)
     option_count: int | None = Field(default=None, ge=3, le=5)
+    # Left out: the profile's preference. null for the time: no limit.
+    time_limit_seconds: int | None = Field(default=None, ge=1, le=10800)
+    penalty_mode: Literal["none", "standard"] | None = None
 
 
 class Estimate(BaseModel):
@@ -85,6 +88,13 @@ class PracticeRead(BaseModel):
     question_count: int
     generated_count: int
     error_message: str | None
+    correction_mode: str
+    penalty_mode: str
+    time_limit_seconds: int | None
+    started_at: datetime | None
+    deadline_at: datetime | None
+    server_now: datetime  # so the countdown ignores the user's clock
+    submit_reason: str | None
     questions: list[PracticeQuestionRead]
 
 
@@ -258,10 +268,16 @@ def create_practice(
                 )
 
             # A custom penalty needs a value the profile does not store.
-            penalty_mode = profile.default_penalty_mode
+            penalty_mode = body.penalty_mode or profile.default_penalty_mode
 
             if penalty_mode == "custom":
                 penalty_mode = "standard"
+
+            time_limit = (
+                body.time_limit_seconds
+                if "time_limit_seconds" in body.model_fields_set
+                else profile.default_time_limit_seconds
+            )
 
             practice_id = connection.execute(
                 text(
@@ -272,7 +288,7 @@ def create_practice(
                          penalty_mode, time_limit_seconds, origin_topic_id)
                     VALUES
                         (:user_id, 'generating', :question_count,
-                         :option_count, 'generate', :correction_mode,
+                         :option_count, 'generate', 'end',
                          :penalty_mode, :time_limit, :origin_topic_id)
                     RETURNING id
                     """
@@ -283,9 +299,8 @@ def create_practice(
                     "option_count": (
                         body.option_count or profile.default_option_count
                     ),
-                    "correction_mode": profile.default_correction_mode,
                     "penalty_mode": penalty_mode,
-                    "time_limit": profile.default_time_limit_seconds,
+                    "time_limit": time_limit,
                     "origin_topic_id": body.origin_topic_id,
                 },
             ).scalar_one()
@@ -328,7 +343,19 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
         practice = connection.execute(
             text(
                 """
-                SELECT id, status, requested_question_count, error_message
+                -- A test past its deadline reads as submitted by timeout,
+                -- graded or not: this request writes nothing.
+                SELECT id,
+                       CASE WHEN status = 'in_progress'
+                                 AND deadline_at <= now()
+                            THEN 'submitted' ELSE status END AS status,
+                       CASE WHEN status = 'in_progress'
+                                 AND deadline_at <= now()
+                            THEN 'timeout' ELSE submit_reason
+                       END AS submit_reason,
+                       requested_question_count, error_message,
+                       correction_mode, penalty_mode, time_limit_seconds,
+                       started_at, deadline_at, now() AS server_now
                 FROM public.practices
                 WHERE id = :id AND user_id = :user_id
                 """
@@ -356,8 +383,14 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
 
         questions = []
 
-        # While generating only the progress is shown (generated_count).
-        for row in rows if practice.status != "generating" else []:
+        # While generating only the progress is shown (generated_count). A
+        # timed test does not show its questions before the clock starts.
+        hidden = practice.status == "generating" or (
+            practice.status == "ready"
+            and practice.time_limit_seconds is not None
+        )
+
+        for row in [] if hidden else rows:
             # Only id and content, in the stored (shuffled) display order.
             options = connection.execute(
                 text(
@@ -391,5 +424,12 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
         question_count=practice.requested_question_count,
         generated_count=len(rows),
         error_message=practice.error_message,
+        correction_mode=practice.correction_mode,
+        penalty_mode=practice.penalty_mode,
+        time_limit_seconds=practice.time_limit_seconds,
+        started_at=practice.started_at,
+        deadline_at=practice.deadline_at,
+        server_now=practice.server_now,
+        submit_reason=practice.submit_reason,
         questions=questions,
     )
