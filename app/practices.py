@@ -51,6 +51,13 @@ class Estimate(BaseModel):
     available_chunks: int
     remaining_today: int
     ignored_documents: int  # in the chosen folders, but not ready
+    # Fewer than FEW_CHUNKS in the whole selection: little room to replace the
+    # chunks that give nothing, so the test may come out incomplete.
+    few_chunks: bool
+
+
+# A 5-question test with its full replacement margin (3 times).
+FEW_CHUNKS = 15
 
 
 class PracticeCreated(BaseModel):
@@ -201,10 +208,11 @@ def estimate_practice(body: Selection, user_id: UserId):
         available_chunks=selection.chunk_count,
         remaining_today=remaining,
         ignored_documents=selection.ignored_documents,
+        few_chunks=selection.chunk_count < FEW_CHUNKS,
     )
 
 
-@router.post("/practices", response_model=PracticeCreated, status_code=202)
+@router.post("/practices",response_model=PracticeCreated, status_code=202)
 def create_practice(
     body: PracticeCreate, user_id: UserId, background_tasks: BackgroundTasks
 ):

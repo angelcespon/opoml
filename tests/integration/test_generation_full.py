@@ -395,7 +395,7 @@ def test_s5_folders_skip_documents_that_are_not_ready(api, ai):
 
     assert estimate(topic_ids=[mixed]).json() == {
         "max_questions": 2, "available_chunks": 2,
-        "remaining_today": 100, "ignored_documents": 2,
+        "remaining_today": 100, "ignored_documents": 2, "few_chunks": True,
     }
     assert estimate(topic_ids=[empty]).json()["max_questions"] == 0
     assert estimate(document_ids=[processing]).status_code == 409
@@ -492,18 +492,103 @@ def test_w3_at_most_three_times_the_chunks_needed_are_tried(api, ai):
     assert read(api, alice, practice_id).json()["status"] == "failed"
 
 
+def asked(ai):
+    """Chunk numbers in the order the generator was asked."""
+    return [chunk_tag(p) for p in generator_calls(ai)]
+
+
+@pytest.fixture
+def one_at_a_time(monkeypatch, in_order):
+    monkeypatch.setattr(generation, "MAX_PARALLEL_CHUNKS", 1)
+
+
 @pytest.mark.parametrize("per_chunk", [1, 2])
-def test_w9_a_chunk_that_gave_nothing_is_not_asked_again(
-    api, ai, monkeypatch, per_chunk
+def test_w9_a_chunk_without_candidates_is_never_asked_again(
+    api, ai, monkeypatch, one_at_a_time, per_chunk
 ):
     monkeypatch.setattr(generation, "MAX_QUESTIONS_PER_CHUNK", per_chunk)
-    monkeypatch.setattr(generation, "MAX_PARALLEL_CHUNKS", 1)
+    ai.drafts = []
+    alice, document, _ = world(api, chunks=3)
+
+    start(api, alice, 3, [document])
+
+    assert asked(ai) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("per_chunk", [1, 2])
+def test_w10_rejected_chunks_get_one_second_try_after_the_untried(
+    api, ai, monkeypatch, one_at_a_time, per_chunk
+):
+    monkeypatch.setattr(generation, "MAX_QUESTIONS_PER_CHUNK", per_chunk)
     ai.review = reject
     alice, document, _ = world(api, chunks=3)
 
     start(api, alice, 3, [document])
 
-    assert sorted(chunk_tag(p) for p in generator_calls(ai)) == [1, 2, 3]
+    assert asked(ai) == [1, 2, 3, 1, 2, 3]  # budget 9, but only one retry
+
+
+def test_w11_second_tries_share_the_budget(api, ai, one_at_a_time):
+    ai.review = reject
+    alice, document, _ = world(api, chunks=2)
+
+    start(api, alice, 1, [document])
+
+    assert asked(ai) == [1, 2, 1]  # 3 * 1
+
+
+def test_w12_a_second_try_can_give_the_missing_question(
+    api, ai, one_at_a_time
+):
+    seen = []
+
+    def review(question):
+        seen.append(question)
+        # Rejects both candidates of the first time it sees chunk 2.
+        if "(chunk 2)" in question["statement"] and sum(
+            "(chunk 2)" in q["statement"] for q in seen
+        ) <= 2:
+            return reject(question)
+        return good_review(question)
+
+    ai.review = review
+    alice, document, _ = world(api, chunks=2)
+
+    practice_id = start(api, alice, 2, [document])
+
+    assert asked(ai) == [1, 2, 2]
+    assert read(api, alice, practice_id).json()["generated_count"] == 2
+
+
+def test_w13_only_rejected_chunks_are_tried_again(api, ai, one_at_a_time):
+    def drafts(payload):
+        if chunk_tag(payload) == 1:
+            return []                           # no candidates
+        if chunk_tag(payload) == 2:
+            raise RuntimeError("refused")       # unusable answer
+        return drafts_for(payload)              # rejected below
+
+    ai.drafts = drafts
+    ai.review = reject
+    alice, document, _ = world(api, chunks=3)
+
+    start(api, alice, 3, [document])
+
+    assert asked(ai) == [1, 2, 3, 3]
+
+
+@pytest.mark.parametrize("chunks, few", [(14, True), (15, False)])
+def test_s8_estimate_warns_about_a_selection_with_few_chunks(
+    api, ai, chunks, few
+):
+    assert practices.FEW_CHUNKS == 15
+    alice, document, _ = world(api, chunks=chunks)
+
+    response = api.post("/practices/estimate",
+                        json={"document_ids": [document]},
+                        headers=alice.headers)
+
+    assert response.json()["few_chunks"] is few
 
 
 def test_c5_a_missing_price_is_warned_once(api, ai, monkeypatch, caplog):
@@ -749,7 +834,8 @@ def test_c3_a_failed_test_still_records_what_was_paid(api, ai, monkeypatch):
 
     start(api, alice, 1, [document])
 
-    assert totals(api) == (200, 100, Decimal("0.000900"))
+    # The rejected chunk is tried twice, and both tries are paid.
+    assert totals(api) == (400, 200, Decimal("0.001800"))
 
 
 def test_c4_a_review_that_crashes_keeps_the_generation_cost(

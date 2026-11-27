@@ -325,7 +325,8 @@ def test_p5_when_the_reviewer_rejects_everything_the_test_fails(api, ai):
     assert_failed_generically(api, alice, practice_id)
     job = one(api, "SELECT status, attempts, candidates_generated, "
                    "accepted_count, tokens_in FROM public.jobs")
-    assert tuple(job) == ("failed", 1, 2, 0, 200)  # cost is still recorded
+    # The rejected chunk is tried twice; the cost of both is still recorded.
+    assert tuple(job) == ("failed", 1, 4, 0, 400)
     assert "OPENAI-DETAIL" not in read(api, alice, practice_id).text
 
 
@@ -335,7 +336,7 @@ def test_p5_when_no_candidate_passes_the_checks_nobody_reviews(api, ai):
     alice, _, _, practice_id = setup(api, ai)
 
     assert_failed_generically(api, alice, practice_id)
-    assert [kind for kind, _, _ in ai.requests] == ["generate"]
+    assert [kind for kind, _, _ in ai.requests] == ["generate", "generate"]
 
 
 def test_p5_an_ai_error_is_retried_and_then_fails_without_details(

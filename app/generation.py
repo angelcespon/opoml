@@ -93,6 +93,13 @@ class Report:
     model: str = ""
     spend: Spend = field(default_factory=Spend)
     error: Exception | None = None  # stops the whole run
+    invalid: bool = False  # the model answered something unusable
+
+    @property
+    def only_rejected_candidates(self) -> bool:
+        """It had candidates and code or reviewer rejected every one: asking
+        again may work. Not so with a chunk that gave none."""
+        return self.candidate_count > 0 and not (self.accepted or self.invalid)
 
 
 def ranked_candidates(questions: list, reviews: list) -> list[dict]:
@@ -191,6 +198,7 @@ def generate_candidates(chunk: dict) -> Report:
         # The model refused or answered something invalid: only this chunk is
         # lost. Only the class name: the message could quote document text.
         logger.warning("Chunk discarded: %s", type(error).__name__)
+        report.invalid = True
         report.rejected.append(
             {"statement": "(lote)", "issues": [type(error).__name__]}
         )
@@ -537,9 +545,13 @@ def _finish(job: jobs.Job, practice) -> None:
 def generate_questions(job: jobs.Job) -> None:
     practice, saved, chunks = _read_work(job)
     missing = practice.requested - saved
-    # Replacement: chunks that give nothing are made up for with others, up to
-    # REPLACEMENT_FACTOR times the chunks needed (per run).
-    queue = chunks[: math.ceil(REPLACEMENT_FACTOR * missing)]
+    # Replacement: chunks that give nothing are made up for with others and,
+    # once no untried chunk is left, those whose candidates were all rejected
+    # get one more try. At most REPLACEMENT_FACTOR times the chunks needed
+    # are asked in a run, second tries included.
+    queue = list(chunks)
+    budget = math.ceil(REPLACEMENT_FACTOR * missing)
+    second_tries, retried = [], set()
     error = None
     running = set()
 
@@ -549,11 +561,16 @@ def generate_questions(job: jobs.Job) -> None:
             # call is paid for a question that would not be used.
             while (
                 error is None
-                and queue
+                and budget > 0
+                and (queue or second_tries)
                 and len(running)
                 < min(MAX_PARALLEL_CHUNKS, practice.requested - saved)
             ):
+                if not queue:
+                    queue, second_tries = second_tries, []
+
                 running.add(pool.submit(generate_candidates, queue.pop(0)))
+                budget -= 1
 
             if not running:
                 break
@@ -570,10 +587,14 @@ def generate_questions(job: jobs.Job) -> None:
                 elif _save_question(job, practice, report):
                     saved += 1
                 else:
-                    # A chunk that gave nothing is not asked again in this run.
-                    # (Not remembered by a retry: there is no column for it.)
+                    # A chunk that gave nothing leaves the queue. (Not
+                    # remembered by a job retry: there is no column for it.)
                     barren = report.chunk["chunk_id"]
                     queue = [c for c in queue if c["chunk_id"] != barren]
+
+                    if report.only_rejected_candidates and barren not in retried:
+                        retried.add(barren)
+                        second_tries.append(report.chunk)
 
     if error is not None:
         raise error
