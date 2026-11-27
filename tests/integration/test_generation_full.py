@@ -482,13 +482,13 @@ def test_w2_a_chunk_that_gives_nothing_is_replaced(api, ai, in_order):
     assert sorted(used_chunks(api)) == sorted(chunks[1:])
 
 
-def test_w3_at_most_twice_the_chunks_needed_are_tried(api, ai):
+def test_w3_at_most_three_times_the_chunks_needed_are_tried(api, ai):
     ai.review = reject
     alice, document, _ = world(api, chunks=10)
 
     practice_id = start(api, alice, 3, [document])
 
-    assert len(generator_calls(ai)) == 6  # 2 * 3
+    assert len(generator_calls(ai)) == 9  # 3 * 3
     assert read(api, alice, practice_id).json()["status"] == "failed"
 
 

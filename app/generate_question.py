@@ -65,8 +65,9 @@ def candidate_issues(
 # the formula must end there, or go on as only a self-reference would.
 _SOURCE_FORMULA = re.compile(
     r"\b(?:según (?:el|este)|de acuerdo con (?:el|este)|conforme (?:al|a este)"
-    r"|según lo (?:establecido|indicado|dispuesto) en (?:el|este))"
-    r" (?:fragmento|texto|documento)"
+    r"|según lo (?:establecido|indicado|dispuesto) en (?:el|este)"
+    r"|(?:descrit|mencionad)[oa]s? en (?:el|este))"
+    r" (?:fragmento|texto|documento|pasaje)"
     r"(?=$|\s*[^\w\s]| del (?:documento|texto)\b"
     r"| (?:proporcionado|suministrado|citado|anterior)\b)"
     r"|\.pdf\b"

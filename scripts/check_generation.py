@@ -6,13 +6,28 @@ money: its text is sent to OpenAI).
     python scripts/check_generation.py notes.pdf --questions 5 --keep
     python scripts/check_generation.py --document 2 --questions 5
 
+Model experiments (nothing is written to .env; prices are USD per million
+tokens as IN,OUT):
+
+    --generation-model NAME --generation-prices IN,OUT
+    --review-model NAME --review-prices IN,OUT
+    --seed N               same draw of chunks in every run
+    --summary-file PATH    append the final table there
+    --compare-reviewers NAME:IN,OUT [NAME:IN,OUT ...]
+                           with --document: generate once for --questions
+                           chunks and ask every reviewer; saves nothing
+
+A run whose job fails is closed without retries, so no reservation is left for
+a server to retry later with other models.
+
 --keep leaves the document in the account, so its questions can be compared
 with scripts/list_similar_questions.py. --document uses one already there
 (uploading the same PDF twice is rejected) and never deletes it.
 
 Everything comes from .env (SUPABASE_URL, SUPABASE_ANON_KEY,
 CHECK_USER_EMAIL, CHECK_USER_PASSWORD, SUPABASE_SERVICE_ROLE_KEY, OPENAI_*
-and DB_*). No value from .env, and never the token, is printed.
+and DB_*). No secret from .env, and never the token, is printed (model names
+are).
 
 It runs the API inside this process (no uvicorn, watchdog off) as the test
 user: uploads the PDF, creates a test and prints, for every chunk used, the
@@ -25,15 +40,26 @@ user's account and count for the daily limit.
 import argparse
 import json
 import os
+import random
 import sys
 import time
 import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import httpx
+import jwt
+from compare_reviewers import (
+    append_summary,
+    compare_reviewers,
+    correct_is_longest,
+    describe,
+    markdown_table,
+    use_model,
+)
 from dotenv import load_dotenv
 
 load_dotenv(PROJECT_ROOT / ".env")
@@ -128,12 +154,16 @@ def print_report(report):
           f"cost: ${report.spend.cost:.6f}")
 
     if report.error is not None:
-        print(f"--- Error: {type(report.error).__name__}")
+        print(f"--- Error: {describe(report.error)}")
 
     print(f"--- Discarded: {len(report.rejected)}")
 
     for item in report.rejected:
-        print(f"* {item['statement']}")
+        by = (
+            f"reviewer, score {item['score']}"
+            if item.get("by") == "reviewer" else "code"
+        )
+        print(f"* [{by}] {item['statement']}")
         for issue in item["issues"]:
             print(f"    - {issue}")
 
@@ -142,45 +172,71 @@ def print_report(report):
         return
 
     # The first one is saved, unless it duplicates an existing question.
-    best = report.accepted[0]
-    question, review = best["question"], best["review"]
-    order = review["distractor_order"]
-    print(f"--- Best accepted candidate (score {review['score']}, "
-          f"{len(report.accepted)} accepted)")
-    print(question["statement"])
+    for position, item in enumerate(report.accepted, start=1):
+        question, review = item["question"], item["review"]
+        order = review["distractor_order"]
+        print(f"--- Accepted candidate {position} of {len(report.accepted)} "
+              f"(score {review['score']}"
+              f"{', best' if position == 1 else ''})")
+        print(question["statement"])
 
-    for number, option in enumerate(question["options"], start=1):
-        mark = (
-            "CORRECT" if number == review["correct_option_number"]
-            else f"rank {order.index(number) + 1}"
-        )
-        print(f"  {number}. [{mark}] {option['content']}")
+        for number, option in enumerate(question["options"], start=1):
+            mark = (
+                "CORRECT" if number == review["correct_option_number"]
+                else f"rank {order.index(number) + 1}"
+            )
+            print(f"  {number}. [{mark}] {option['content']}")
 
-    print(f"Explanation: {question['explanation']}")
-    print(f"Source quote: {review['evidence_quote']}")
+        print(f"Explanation: {question['explanation']}")
+        print(f"Source quote: {review['evidence_quote']}")
 
 
-def correct_is_longest(item):
-    """Whether the right answer stands out by length alone."""
-    options = item["question"]["options"]
-    correct = item["review"]["correct_option_number"] - 1
-    length = len(options[correct]["content"])
-
-    return all(
-        length > len(option["content"])
-        for number, option in enumerate(options)
-        if number != correct
+def print_summary(reports, practice, wanted, seconds, summary_file):
+    accepted = [item for report in reports for item in report.accepted]
+    rejected = [item for report in reports for item in report.rejected]
+    by_reviewer = sum(item.get("by") == "reviewer" for item in rejected)
+    longest = sum(correct_is_longest(item["question"]) for item in accepted)
+    cost = sum(report.spend.cost for report in reports)
+    errors = {describe(r.error) for r in reports if r.error is not None}
+    generator = os.environ["OPENAI_GENERATION_MODEL"]
+    reviewer = os.environ.get("OPENAI_REVIEW_MODEL") or generator
+    table = markdown_table(
+        ["Generator", "Reviewer", "Accepted", "Rejected (reviewer/other)",
+         "Correct longest", "Questions", "Chunks", "Time", "Cost", "Error"],
+        [[generator, reviewer, len(accepted),
+          f"{by_reviewer}/{len(rejected) - by_reviewer}",
+          f"{longest} of {len(accepted)}",
+          f"{practice['generated_count']} of {wanted}", len(reports),
+          f"{seconds:.1f} s", f"${cost:.4f}", ", ".join(errors) or "-"]],
     )
-
-
-def print_summary(reports, practice, wanted, seconds):
-    best = [report.accepted[0] for report in reports if report.accepted]
     print(f"\n--- Chunks tried: {len(reports)} | questions obtained: "
-          f"{practice['generated_count']} of {wanted}")
-    print(f"--- Correct answer is the longest option: "
-          f"{sum(map(correct_is_longest, best))} of {len(best)}")
-    print(f"--- Time: {seconds:.1f} s | "
-          f"cost ${sum(r.spend.cost for r in reports):.6f}")
+          f"{practice['generated_count']} of {wanted}\n\n{table}")
+    append_summary(summary_file, "Full run", table)
+
+
+def prices(value):
+    """"IN,OUT" -> two prices, kept as text for the environment."""
+    parts = value.split(",")
+
+    try:
+        if len(parts) != 2:
+            raise InvalidOperation
+        for part in parts:
+            Decimal(part)
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError("expected IN,OUT, e.g. 0.20,1.20")
+
+    return tuple(parts)
+
+
+def reviewer_spec(value):
+    """"NAME:IN,OUT"."""
+    name, separator, amounts = value.rpartition(":")
+
+    if not separator or not name:
+        raise argparse.ArgumentTypeError("expected NAME:IN,OUT")
+
+    return name, prices(amounts)
 
 
 def main():
@@ -189,7 +245,26 @@ def main():
     parser.add_argument("--questions", type=int, default=1)
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--document", type=int)
+    parser.add_argument("--generation-model")
+    parser.add_argument("--generation-prices", type=prices)
+    parser.add_argument("--review-model")
+    parser.add_argument("--review-prices", type=prices)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--summary-file", type=Path)
+    parser.add_argument("--compare-reviewers", nargs="+", type=reviewer_spec)
     args = parser.parse_args()
+
+    if args.compare_reviewers and (args.document is None or args.seed is None):
+        stop("--compare-reviewers needs --document and --seed.")
+
+    for kind, model, amounts in (
+        ("generation", args.generation_model, args.generation_prices),
+        ("review", args.review_model, args.review_prices),
+    ):
+        if amounts and not model:
+            stop(f"--{kind}-prices needs --{kind}-model.")
+        if model:
+            use_model(kind, model, amounts)  # this process only
 
     if args.document is not None and args.pdf is not None:
         stop("Give a PDF or --document, not both.")
@@ -202,7 +277,17 @@ def main():
     if missing:
         stop("Missing in .env: " + ", ".join(missing))
 
-    headers = {"Authorization": f"Bearer {sign_in()}"}
+    token = sign_in()
+
+    if args.compare_reviewers:
+        # The token comes straight from Supabase: only its user id is read.
+        user_id = jwt.decode(token, options={"verify_signature": False})["sub"]
+        sys.exit(compare_reviewers(
+            user_id, args.document, args.questions, args.seed,
+            args.compare_reviewers, args.summary_file,
+        ))
+
+    headers = {"Authorization": f"Bearer {token}"}
 
     from fastapi.testclient import TestClient
 
@@ -210,6 +295,15 @@ def main():
     from app.main import app
 
     jobs.WATCHDOG_ENABLED = False  # only run what this script creates
+    # A failed job is closed at once (reservation settled): left queued, a
+    # server would retry it later with the models of .env.
+    fail = jobs.fail
+    jobs.fail = lambda job, error, message, retry: fail(
+        job, error, message, retry=False
+    )
+
+    if args.seed is not None:
+        generation.shuffle_chunks = random.Random(args.seed).shuffle
 
     reports = []
     generate_candidates = generation.generate_candidates
@@ -284,7 +378,9 @@ def main():
             print("\n--- GET /practices (what the user receives)")
             print(json.dumps(practice, ensure_ascii=False, indent=2))
             usage = api.get("/me", headers=headers).json()["usage"]
-            print_summary(reports, practice, args.questions, seconds)
+            print_summary(
+                reports, practice, args.questions, seconds, args.summary_file
+            )
             print(f"--- Daily usage: {usage}")
         finally:
             if keep:
@@ -297,4 +393,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # No traceback: messages can quote the key, the URL or document text.
+        stop(f"Failed: {describe(error)}")

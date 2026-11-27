@@ -35,6 +35,9 @@ SOURCE = (
     "Conforme al documento: ¿cuál es el plazo?",
     "Según lo establecido en el texto, ¿cuál es el plazo?",
     "¿Qué plazo fija tema1.PDF?",
+    "¿Cuál es un presupuesto de la actuación descrita en el pasaje?",
+    "¿Cuál es el órgano mencionado en este fragmento?",
+    "Según el pasaje, ¿cuál es el plazo?",
 ])
 def test_q1_formulas_pointing_at_the_source_are_rejected(statement):
     assert statement_issues(statement, SOURCE) == [
@@ -47,6 +50,8 @@ def test_q1_formulas_pointing_at_the_source_are_rejected(statement):
     "Según el documento nacional de identidad, ¿cuál es la edad?",
     "Según el texto refundido, ¿cuál es el plazo?",
     "¿Qué es un documento público?",
+    "¿Qué plazo se aplica al caso descrito en el texto refundido?",
+    "¿Quién puede cancelar un pasaje mencionado en el billete?",
     "¿Cómo se archiva un fragmento de una prueba?",
     "¿Qué plazo tiene la víctima según la ley?",
     "¿Qué requisitos exige la constitución de una sociedad?",

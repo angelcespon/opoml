@@ -33,7 +33,7 @@ GENERATED_OPTION_COUNT = 5  # always 5; fewer are *shown* if the test asks so
 MAX_QUESTIONS_PER_CHUNK = 1  # per test, to spread it over the whole content
 MAX_QUESTIONS_PER_TEST = 100
 MAX_PARALLEL_CHUNKS = 4
-REPLACEMENT_FACTOR = 2  # chunks tried at most per missing question
+REPLACEMENT_FACTOR = 3  # chunks tried at most per missing question
 PROMPT_VERSION = "v2.1"  # bump when a prompt of generator or reviewer changes
 
 # Cosine similarity from which a candidate counts as a duplicate of an active
@@ -157,7 +157,8 @@ def _run_ai(chunk: dict, report: Report) -> None:
     review = review_questions(context, batch)
     report.spend.add("review", *_tokens(review))
     report.rejected += [
-        {"statement": question["statement"], "issues": item["issues"]}
+        {"statement": question["statement"], "issues": item["issues"],
+         "by": "reviewer", "score": item["score"]}
         for question, item in zip(questions, review["reviews"])
         if not item["accepted"]
     ]
