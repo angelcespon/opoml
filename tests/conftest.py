@@ -1,4 +1,22 @@
-"""Shared fixtures to sign and verify Supabase-style tokens without network."""
+"""Shared fixtures to sign and verify Supabase-style tokens without network.
+
+Before anything of the application is imported, the settings that could reach
+real services are replaced. load_dotenv() never overrides what is already set,
+so the values of .env cannot come back. Tests that need a database use
+opoml_test through .env.test.
+"""
+
+import os
+
+os.environ.update({
+    "DB_HOST": "tests-never-use-this.invalid",
+    "DB_PORT": "5432",
+    "DB_NAME": "none",
+    "DB_USER": "none",
+    "DB_PASSWORD": "none",
+    "SUPABASE_SERVICE_ROLE_KEY": "not-a-real-key",
+    "OPENAI_API_KEY": "not-a-real-key",
+})
 
 import time
 from types import SimpleNamespace
