@@ -2,12 +2,14 @@
 
 import asyncio
 import contextlib
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import jobs
 from app.attempts import router as attempts_router
@@ -38,8 +40,29 @@ async def lifespan(app: FastAPI):
             await watchdog
 
 
+def add_cors(app: FastAPI, origins: str) -> None:
+    """Let the browser frontend call the API from the listed origins
+    (comma-separated). Nothing listed, or "*", allows no other origin."""
+    allowed = [
+        origin.strip().rstrip("/")
+        for origin in origins.split(",")
+        if origin.strip() not in ("", "*")
+    ]
+
+    if allowed:
+        # The token travels in a header, not in a cookie: no credentials.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=allowed,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+
+
 # Crear aplicación web
 app = FastAPI(title="OpoML", lifespan=lifespan)
+# .env is already loaded here (app.database, imported above).
+add_cors(app, os.getenv("FRONTEND_ORIGINS", ""))
 app.include_router(topics_router)
 app.include_router(documents_router)
 app.include_router(practices_router)

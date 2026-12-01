@@ -87,6 +87,8 @@ Use the database password configured for the Supabase project, not your Supabase
 
 Before uploading documents, create a **private** Storage bucket named `documents` in the Supabase dashboard (Storage → New bucket, leave "Public bucket" off).
 
+`FRONTEND_ORIGINS` lists the browser origins allowed to call the API (comma-separated, for example `http://localhost:5173`). Empty means none; `*` is ignored.
+
 `OPENAI_REVIEW_MODEL` is optional. If omitted, the reviewer uses `OPENAI_GENERATION_MODEL`.
 
 Optionally set `OPENAI_PRICE_GENERATION_INPUT`, `..._GENERATION_OUTPUT`, `..._REVIEW_INPUT`, `..._REVIEW_OUTPUT`, and `..._EMBEDDING_INPUT` (USD per million tokens) to record an estimated cost for each generation job. A missing price counts as 0. Cached-input discounts are ignored, so the figure leans high.

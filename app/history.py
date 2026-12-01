@@ -31,6 +31,7 @@ class HistoryItem(BaseModel):
     submit_reason: str | None
     question_count: int  # the questions the test really has
     requested_question_count: int
+    document_names: list[str]  # also those deleted afterwards
     # Empty until the test is graded.
     correct: int | None
     incorrect: int | None
@@ -97,6 +98,12 @@ _TESTS = """
            (SELECT count(*) FROM public.practice_questions pq
              WHERE pq.practice_id = p.id AND pq.user_id = p.user_id)
                AS question_count,
+           ARRAY(SELECT d.filename
+                 FROM public.practice_documents pd
+                 JOIN public.documents d
+                   ON d.id = pd.document_id AND d.user_id = pd.user_id
+                 WHERE pd.practice_id = p.id AND pd.user_id = p.user_id
+                 ORDER BY d.filename, d.id) AS document_names,
            p.requested_question_count, p.correct, p.incorrect, p.unanswered,
            p.accuracy_percentage, p.score
     FROM public.practices p

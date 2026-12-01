@@ -538,6 +538,27 @@ def test_d6_history_is_newest_first_filtered_and_paged(api):
             item["score"]) == (3, 10, 1.67)
 
 
+def test_d8_history_names_the_documents_even_deleted_ones(api):
+    test = Attempt(api)
+    with api.engine.begin() as connection:
+        builder = Builder(connection)
+        other = builder.document(test.user.id, file_sha256="b" * 64,
+                                 filename="anexo.pdf")
+    api.sql(
+        "INSERT INTO public.practice_documents (user_id, practice_id, "
+        "document_id) VALUES (:u, :p, :a), (:u, :p, :b)",
+        u=test.user.id, p=test.id, a=test.document, b=other,
+    )
+    filename = api.sql("SELECT filename FROM public.documents "
+                       "WHERE id = :d", d=test.document)[0][0]
+    api.sql("UPDATE public.documents SET deleted_at = now() WHERE id = :d",
+            d=other)
+
+    item = api.get("/practices", headers=test.user.headers).json()["items"][0]
+
+    assert item["document_names"] == sorted(["anexo.pdf", filename])
+
+
 @pytest.mark.parametrize("query", ["?limit=0", "?limit=101", "?offset=-1",
                                    "?status=expired"])
 def test_d7_invalid_history_parameters_are_422(api, query):
