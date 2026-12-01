@@ -31,14 +31,13 @@ The V0 practice API (questions, attempts), the question importer, and the V1 com
 
 ## Limitations
 
-- The API verifies Supabase Auth tokens and offers the library (folders and PDF documents). Tests can be generated and read; answering, scoring, history, and the web interface are not built yet. The command-line scripts in "Study materials" below (`import_document`, `ask_document`, the generation scripts) were written for the V1 schema and no longer match the V2 database.
-- PDF ingestion currently uses command-line scripts. OCR and reliable extraction from complex layouts are not implemented.
-- Document queries use semantic search. Hybrid search and conversation history are not implemented.
-- Generated content can contain mistakes. Automated review checks questions and options against the sources but does not currently review explanations.
-- A generation request may return fewer questions than requested. Rejected questions are not automatically repaired.
-- Multi-batch generation runs sequentially. Progress is printed in the terminal; background jobs and automatic resume are not implemented.
-- Duplicate detection within a generated set compares normalized statements. It does not detect paraphrases.
-- Repeating a generation request can incur additional API charges and produce another batch.
+- There is no web interface yet, and the API is not deployed.
+- Not built yet: immediate correction, custom penalty, reporting a question, reusing or repeating questions, completing a partial test, and a statistics endpoint (statistics are already recorded).
+- Only text-based PDFs: there is no OCR, and complex layouts may be extracted in the wrong order.
+- Generated content can contain mistakes. The automated review checks questions and options against their source, not the explanations, and its judgment varies between runs.
+- A test may get fewer questions than requested, especially from short documents.
+- Only identical statements are treated as duplicates; paraphrases are not detected yet.
+- Background work runs inside the API process, not in a persistent queue: jobs interrupted by a restart resume when the API runs again, which can incur additional OpenAI charges.
 
 Source citations identify the material used to generate an answer. They do not establish that the material is accurate or up to date.
 
