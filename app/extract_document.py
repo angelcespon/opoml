@@ -1,7 +1,5 @@
 # extract_document.py
 
-import argparse
-import json
 import re
 from pathlib import Path
 
@@ -36,45 +34,3 @@ def extract_document(pdf_path: Path) -> dict:
         "page_count": len(pages),
         "pages": pages,
     }
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Extract PDF text while preserving page boundaries."
-    )
-    parser.add_argument(
-        "pdf_path",
-        type=Path,
-        help="Path to the PDF document.",
-    )
-    args = parser.parse_args()
-
-    if not args.pdf_path.is_file():
-        parser.error("The specified file does not exist.")
-
-    document = extract_document(args.pdf_path)
-
-    project_root = Path(__file__).resolve().parent.parent
-    output_directory = project_root / "data" / "extracted"
-    output_directory.mkdir(parents=True, exist_ok=True)
-
-    output_path = output_directory / f"{args.pdf_path.stem}.json"
-    output_path.write_text(
-        json.dumps(document, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    empty_pages = [
-        page["page_number"]
-        for page in document["pages"]
-        if not page["text"].strip()
-    ]
-
-    print("Document:", document["filename"])
-    print("Pages processed:", document["page_count"])
-    print("Pages without text:", empty_pages)
-    print("Output saved to:", output_path)
-
-
-if __name__ == "__main__":
-    main()

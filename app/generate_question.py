@@ -1,6 +1,5 @@
 # generate_question.py
 
-import argparse
 import json
 import os
 import re
@@ -12,7 +11,6 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import ValidationError
 
-from app.retrieval import get_generation_context
 from app.schemas import GeneratedQuestion, QuestionBatchResult
 
 # "Crossed answers" refer to other options, so they break when only some
@@ -334,39 +332,3 @@ def generate_questions_from_context(
         "generation_model": response.model,
         "usage": usage,
     }
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Generate a small question batch from one context."
-    )
-    parser.add_argument("document_id", type=int)
-    parser.add_argument(
-        "--question-count",
-        type=int,
-        choices=range(1, 6),
-        default=1,
-    )
-    parser.add_argument(
-        "--option-count",
-        type=int,
-        choices=[3, 4, 5],
-        default=3,
-    )
-    args = parser.parse_args()
-
-    if args.document_id <= 0:
-        parser.error("document_id must be greater than zero.")
-
-    context = get_generation_context(args.document_id)
-
-    result = generate_questions_from_context(
-        context=context,
-        question_count=args.question_count,
-        option_count=args.option_count,
-    )
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

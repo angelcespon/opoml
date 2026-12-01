@@ -1,6 +1,5 @@
 # review_questions.py
 
-import argparse
 import json
 import os
 from pathlib import Path
@@ -259,47 +258,3 @@ def review_questions(context: dict, batch: dict) -> dict:
             else None
         ),
     }
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Review a saved question batch against its sources."
-    )
-    parser.add_argument("context_path", type=Path)
-    parser.add_argument("batch_path", type=Path)
-    args = parser.parse_args()
-
-    for path in (args.context_path, args.batch_path):
-        if not path.is_file():
-            parser.error(f"File not found: {path}")
-
-    output_path = args.batch_path.with_name(
-        f"{args.batch_path.stem}_review.json"
-    )
-
-    if output_path.exists():
-        parser.error(
-            f"Review already exists: {output_path}. "
-            "Rename it before running another review."
-        )
-
-    context = json.loads(
-        args.context_path.read_text(encoding="utf-8")
-    )
-    batch = json.loads(
-        args.batch_path.read_text(encoding="utf-8")
-    )
-
-    result = review_questions(context, batch)
-
-    output_path.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    print("Review saved to:", output_path)
-
-
-if __name__ == "__main__":
-    main()

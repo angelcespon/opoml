@@ -1,6 +1,6 @@
 # OpoML
 
-OpoML is a backend for competitive exam preparation. Students can ask questions about their study materials and generate reviewed multiple-choice questions with source references. V2 is turning this into a multi-user web application; practice attempts and result review are being rebuilt on the new schema.
+OpoML is a backend for competitive exam preparation. Students upload their study documents and take multiple-choice tests generated and reviewed by AI, with source references. V2 is turning this into a multi-user web application.
 
 The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 
@@ -20,18 +20,14 @@ The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
 - Supabase Auth: the API verifies the access token with the project's public keys (JWKS).
 - `GET /me` returns the signed-in user's profile, preferences, and daily usage.
 
-The V0 practice API (questions, attempts) and the question importer were removed in V2. They remain in the git history.
+The V0 practice API (questions, attempts), the question importer, and the V1 command-line tools (ingestion, document questions with retrieval, batch generation) were removed in V2. They remain in the git history.
 
-### Study materials and AI
+### Study materials and tests
 
-- Extract text from PDFs while retaining page references.
-- Split text into overlapping chunks and generate embeddings.
-- Store documents, chunks, and embeddings in PostgreSQL.
-- Answer questions using semantic retrieval and source citations.
-- Generate question batches and review them with a separate model call.
-- Generate sets of up to 100 questions through the CLI, subject to available content and a batch limit.
-
-Question generation and review run through the CLI. Saving generated questions through the API is being rebuilt for V2.
+- Upload PDFs; text is extracted keeping page references, split into overlapping chunks, and embedded.
+- Organize documents in folders.
+- Generate tests of up to 100 questions, reviewed by a second model, with a daily limit.
+- Take them with an optional time limit and penalty, then review answers, explanations, and sources.
 
 ## Limitations
 
@@ -178,65 +174,6 @@ These scripts read everything from `.env` and never print its values. Besides th
 | `python scripts/check_generation.py [file.pdf] [--questions N] [--keep]` | PDF upload and test generation with the real OpenAI API (costs money; the text is sent to OpenAI). Prints each chunk, its discarded candidates, and its best question. |
 | `python scripts/list_similar_questions.py` | The most similar question pairs of the test user, to calibrate the duplicate threshold. |
 
-## Import a study document
-
-Place a text-based PDF in `data/documents/`. The example below uses `study_material.pdf`; replace it with your filename.
-
-Run each step separately:
-
-```bash
-python -m app.extract_document "data/documents/study_material.pdf"
-python -m app.chunk_document "data/extracted/study_material.json"
-python -m app.embed_document "data/chunks/study_material.json"
-python -m app.import_document \
-  "data/documents/study_material.pdf" \
-  "data/embeddings/study_material.json"
-```
-
-Inspect the extracted text before generating embeddings. A successful extraction does not guarantee correct reading order or complete text.
-
-The import command prints the document identifier used by subsequent commands and API requests. Embedding generation calls OpenAI; importing saved embeddings does not.
-
-## Ask a document
-
-Replace `1` with an imported document identifier:
-
-```bash
-python -m app.ask_document 1 \
-  --query "¿Qué derechos reconoce el documento a las víctimas?"
-```
-
-The result includes the answer, cited sources, page references, and token usage.
-
-## Generate and import questions
-
-### Generate a reviewed batch
-
-```bash
-python -m app.generate_reviewed_questions 1 \
-  --question-count 3 \
-  --option-count 3
-```
-
-The command saves the context, generated batch, review, and final result under a separate directory in `data/generation_runs/`.
-
-### Generate a larger set
-
-```bash
-python -m app.generate_question_set 1 \
-  --question-count 6 \
-  --option-count 3 \
-  --max-batches 3
-```
-
-Each generation call requests at most five questions. Accepted questions accumulate until the requested count is reached or the available contexts or batch budget are exhausted.
-
-Without `--max-batches`, the limit is `ceil(question_count / 5) + 2`.
-
-Results are saved under `data/question_sets/`. A `partial` result means the requested count was not reached within the available budget and contexts. It can still contain usable questions.
-
-These commands generate and review questions but do not save them to the database. The V0 importer was removed; saving generated questions will return with the V2 document pipeline.
-
 ## Tests
 
 ### Tests without external service calls
@@ -245,7 +182,7 @@ These commands generate and review questions but do not save them to the databas
 python -m pytest tests/ --ignore=tests/integration/ -v
 ```
 
-These tests use simulated database and AI responses. They check validation, endpoint behavior, and multi-batch coordination without calling OpenAI or connecting to Supabase.
+These tests use simulated database and AI responses. They check validation and endpoint behavior without calling OpenAI or connecting to Supabase.
 
 Application database configuration in `.env` is still required because the application engine is constructed during import.
 
