@@ -3,6 +3,8 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { ApiError, type Api } from '@/lib/api'
@@ -12,13 +14,20 @@ import { HomeScreen } from './HomeScreen'
 
 afterEach(cleanup)
 
+// These tests are about the limit card: the list of recent tests (it has its
+// own tests) always answers «no tests», so `api` only sees the other calls.
 function home(api: Api) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const routed = ((path: string, init?: RequestInit) =>
+    path.startsWith('/practices')
+      ? Promise.resolve({ total: 0, items: [] })
+      : api(path, init)) as Api
+  const router = createMemoryRouter([{ path: '/', element: <HomeScreen /> }])
 
   render(
     <QueryClientProvider client={queryClient}>
-      <ApiContext.Provider value={api}>
-        <HomeScreen />
+      <ApiContext.Provider value={routed}>
+        <RouterProvider router={router} />
       </ApiContext.Provider>
     </QueryClientProvider>,
   )

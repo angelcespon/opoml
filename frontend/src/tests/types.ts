@@ -34,6 +34,24 @@ export type Practice = {
   submit_reason: string | null
 }
 
+/** One test of GET /practices. */
+export type HistoryItem = {
+  id: number
+  status: Practice['status']
+  created_at: string
+  started_at: string | null
+  submitted_at: string | null
+  submit_reason: string | null
+  question_count: number // the questions the test really has so far
+  requested_question_count: number
+  document_names: string[]
+  correct: number | null
+  incorrect: number | null
+  unanswered: number | null
+  accuracy_percentage: number | null
+  score: number | null
+}
+
 /** The body of POST /practices (the web always sends every field). */
 export type CreateBody = {
   document_ids: number[]

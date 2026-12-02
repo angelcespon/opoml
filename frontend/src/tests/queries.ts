@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api'
 import { useApi } from '@/lib/api-context'
 
 import { selectionKey } from './selection'
-import type { Estimate, Practice, Selection } from './types'
+import type { Estimate, HistoryItem, Practice, Selection } from './types'
 
 /** How often a test being generated is read again. */
 export const PRACTICE_POLL_MS = 2000
@@ -22,6 +22,52 @@ function isPractice(value: unknown): value is Practice {
     typeof practice.question_count === 'number' &&
     typeof practice.generated_count === 'number'
   )
+}
+
+const RECENT = 5
+
+function isHistory(value: unknown): value is { total: number; items: HistoryItem[] } {
+  const history = value as { total?: unknown; items?: unknown } | null
+
+  return (
+    typeof history?.total === 'number' &&
+    Array.isArray(history.items) &&
+    history.items.every(
+      (item: Partial<HistoryItem> | null) =>
+        typeof item?.id === 'number' &&
+        STATUSES.includes(item.status as string) &&
+        typeof item.question_count === 'number' &&
+        typeof item.requested_question_count === 'number' &&
+        Array.isArray(item.document_names),
+    )
+  )
+}
+
+/**
+ * The latest tests, for Inicio. While one is being generated the list is read
+ * again every few seconds (only while Inicio is open), so its progress moves
+ * and it turns «Listo» by itself.
+ */
+export function useRecentTests() {
+  const api = useApi()
+
+  return useQuery({
+    // Under «practices»: creating a test refreshes it.
+    queryKey: ['practices', 'recent'],
+    queryFn: async () => {
+      const answer = await api<unknown>(`/practices?limit=${RECENT}`)
+
+      if (!isHistory(answer)) {
+        throw new ApiError(200, 'La API ha respondido algo inesperado.')
+      }
+
+      return answer
+    },
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === 'generating')
+        ? PRACTICE_POLL_MS
+        : false,
+  })
 }
 
 /**

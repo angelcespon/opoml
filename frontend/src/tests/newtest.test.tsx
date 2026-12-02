@@ -112,7 +112,7 @@ function setup(options: Options = {}) {
   const count = (path: string, method = 'GET') =>
     calls.filter((call) => call.path === path && call.method === method).length
 
-  return { calls, created, count, router, state }
+  return { calls, created, count, queryClient, router, state }
 }
 
 const countField = () => screen.getByLabelText('Número de preguntas') as HTMLInputElement
@@ -317,6 +317,17 @@ describe('Nuevo test: crear', () => {
     })
     expect(created[0].client_request_id).toMatch(/^[0-9a-f-]{36}$/)
     expect('time_limit_seconds' in created[0]).toBe(true)
+  })
+
+  test('creating a test makes the list of recent tests stale, so Inicio shows it', async () => {
+    const { queryClient } = setup()
+    await ready()
+    queryClient.setQueryData(['practices', 'recent'], { total: 0, items: [] })
+
+    fireEvent.click(createButton())
+    await screen.findByText('Pantalla del test')
+
+    expect(queryClient.getQueryState(['practices', 'recent'])?.isInvalidated).toBe(true)
   })
 
   test('the next screen is told where the configuration came from', async () => {

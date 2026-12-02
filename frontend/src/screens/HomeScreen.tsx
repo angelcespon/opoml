@@ -7,6 +7,7 @@
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useMe } from '@/lib/me'
+import { RecentTests } from '@/tests/RecentTests'
 
 const number = new Intl.NumberFormat('es-ES')
 
@@ -40,6 +41,7 @@ export function HomeScreen() {
           )}
         </CardContent>
       </Card>
+      <RecentTests />
     </div>
   )
 }
