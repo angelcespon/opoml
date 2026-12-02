@@ -17,6 +17,23 @@ export type Estimate = {
 
 export type PracticeCreated = { id: number; status: string }
 
+/** GET /practices/{id}. While generating (or a timed test not yet started) the
+ * questions are empty: only the progress is shown. */
+export type Practice = {
+  id: number
+  status: 'generating' | 'ready' | 'in_progress' | 'submitted' | 'failed'
+  question_count: number // the questions asked for
+  generated_count: number // the ones saved so far
+  error_message: string | null
+  correction_mode: string
+  penalty_mode: string
+  time_limit_seconds: number | null
+  started_at: string | null
+  deadline_at: string | null
+  server_now: string
+  submit_reason: string | null
+}
+
 /** The body of POST /practices (the web always sends every field). */
 export type CreateBody = {
   document_ids: number[]

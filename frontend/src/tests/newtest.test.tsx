@@ -319,6 +319,18 @@ describe('Nuevo test: crear', () => {
     expect('time_limit_seconds' in created[0]).toBe(true)
   })
 
+  test('the next screen is told where the configuration came from', async () => {
+    const { router } = setup()
+    await ready()
+
+    fireEvent.click(createButton())
+    await screen.findByText('Pantalla del test')
+
+    expect(router.state.location.state).toEqual({
+      configure: '/tests/nuevo?documentos=1&carpetas=3&origen=3',
+    })
+  })
+
   test('a limit is sent in seconds', async () => {
     const { created } = setup()
     await ready()

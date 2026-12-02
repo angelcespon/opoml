@@ -6,7 +6,47 @@ import { ApiError } from '@/lib/api'
 import { useApi } from '@/lib/api-context'
 
 import { selectionKey } from './selection'
-import type { Estimate, Selection } from './types'
+import type { Estimate, Practice, Selection } from './types'
+
+/** How often a test being generated is read again. */
+export const PRACTICE_POLL_MS = 2000
+
+const STATUSES = ['generating', 'ready', 'in_progress', 'submitted', 'failed']
+
+function isPractice(value: unknown): value is Practice {
+  const practice = value as Practice | null
+
+  return (
+    typeof practice?.id === 'number' &&
+    STATUSES.includes(practice.status) &&
+    typeof practice.question_count === 'number' &&
+    typeof practice.generated_count === 'number'
+  )
+}
+
+/**
+ * A test and, while it is being generated, its progress. The polling lives in
+ * the query: it runs only while the screen that uses it is open, only while
+ * the status is «generating» and not while the tab is hidden.
+ */
+export function usePractice(id: number) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: ['practice', id],
+    queryFn: async () => {
+      const answer = await api<unknown>(`/practices/${id}`)
+
+      if (!isPractice(answer)) {
+        throw new ApiError(200, 'La API ha respondido algo inesperado.')
+      }
+
+      return answer
+    },
+    refetchInterval: (query) =>
+      query.state.data?.status === 'generating' ? PRACTICE_POLL_MS : false,
+  })
+}
 
 function isEstimate(value: unknown): value is Estimate {
   const estimate = value as Estimate | null

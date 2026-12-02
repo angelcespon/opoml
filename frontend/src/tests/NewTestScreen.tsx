@@ -3,7 +3,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -76,6 +76,7 @@ function SelectionSummary({ selection }: { selection: Selection }) {
 function Configure({ selection }: { selection: Selection }) {
   const api = useApi()
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const estimate = useEstimate(selection)
   const me = useMe()
@@ -145,7 +146,11 @@ function Configure({ selection }: { selection: Selection }) {
       void queryClient.invalidateQueries({ queryKey: ['me'] })
       void queryClient.invalidateQueries({ queryKey: ['practices'] })
       // `sending` stays on: this screen is going away.
-      navigate(`/tests/${created.id}`)
+      // The configuration travels with the navigation, so the next screen can
+      // offer to go back to it.
+      navigate(`/tests/${created.id}`, {
+        state: { configure: `${location.pathname}${location.search}` },
+      })
     } catch (error) {
       // An answer that refused the request (4xx) ends this id; no answer keeps it.
       if (error instanceof ApiError) requestIds.current.answered(error.status)

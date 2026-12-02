@@ -7,6 +7,7 @@ import { AppLayout } from '@/screens/AppLayout'
 import { HomeScreen } from '@/screens/HomeScreen'
 import { LoginScreen } from '@/screens/LoginScreen'
 import { NewTestScreen } from '@/tests/NewTestScreen'
+import { PracticeScreen } from '@/tests/PracticeScreen'
 
 export const routes: RouteObject[] = [
   { path: '/entrar', element: <LoginScreen /> },
@@ -19,6 +20,7 @@ export const routes: RouteObject[] = [
           { path: '/', element: <HomeScreen /> },
           { path: '/biblioteca', element: <LibraryScreen /> },
           { path: '/tests/nuevo', element: <NewTestScreen /> },
+          { path: '/tests/:id', element: <PracticeScreen /> },
         ],
       },
     ],
