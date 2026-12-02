@@ -12,6 +12,8 @@ import { describeError } from '@/library/errors'
 
 import { describeLimit, STALL_MS, viewOf } from './practice-state'
 import { usePractice } from './queries'
+import { Solver } from './Solver'
+import { StartButton } from './StartButton'
 import type { Practice } from './types'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -157,9 +159,11 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
           </p>
           <Settings practice={data} />
           <p className="text-muted-foreground">
-            El reloj no corre hasta que pulses «Empezar», y empezar aún no está disponible en
-            esta versión.
+            {data.time_limit_seconds === null
+              ? 'Puedes empezar cuando quieras.'
+              : `El reloj de ${describeLimit(data.time_limit_seconds)} no corre hasta que pulses «Empezar».`}
           </p>
+          <StartButton id={data.id}>Empezar</StartButton>
           <Links configure={configure} />
         </section>
       )}
@@ -179,9 +183,13 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
           </p>
           <Settings practice={data} />
           <p className="text-muted-foreground">
-            Puedes empezar con las {view.done} que hay (aún no disponible en esta versión) o
-            volver a configurar el test, por ejemplo con más contenido o menos preguntas.
+            Puedes empezar con las {view.done} que hay
+            {data.time_limit_seconds === null
+              ? ''
+              : ` (el reloj de ${describeLimit(data.time_limit_seconds)} empieza al pulsar)`}{' '}
+            o volver a configurar el test, por ejemplo con más contenido o menos preguntas.
           </p>
+          <StartButton id={data.id}>{`Empezar con las ${view.done} que hay`}</StartButton>
           <Links configure={configure} />
         </section>
       )}
@@ -198,12 +206,7 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
         </section>
       )}
 
-      {view.kind === 'in_progress' && (
-        <section aria-label="Test en curso" className="flex flex-col gap-3">
-          <p>Este test ya está en curso.</p>
-          <Links />
-        </section>
-      )}
+      {view.kind === 'in_progress' && <Solver practice={data} receivedAt={practice.dataUpdatedAt} />}
 
       {view.kind === 'submitted' && (
         <section aria-label="Test entregado" className="flex flex-col gap-3">

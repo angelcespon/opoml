@@ -5,24 +5,14 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 import { useApi } from '@/lib/api-context'
 
+import { readPractice } from './practice-parse'
 import { selectionKey } from './selection'
-import type { Estimate, HistoryItem, Practice, Selection } from './types'
+import type { Estimate, HistoryItem, Selection } from './types'
 
 /** How often a test being generated is read again. */
 export const PRACTICE_POLL_MS = 2000
 
 const STATUSES = ['generating', 'ready', 'in_progress', 'submitted', 'failed']
-
-function isPractice(value: unknown): value is Practice {
-  const practice = value as Practice | null
-
-  return (
-    typeof practice?.id === 'number' &&
-    STATUSES.includes(practice.status) &&
-    typeof practice.question_count === 'number' &&
-    typeof practice.generated_count === 'number'
-  )
-}
 
 const RECENT = 5
 
@@ -81,13 +71,14 @@ export function usePractice(id: number) {
   return useQuery({
     queryKey: ['practice', id],
     queryFn: async () => {
-      const answer = await api<unknown>(`/practices/${id}`)
+      // Built from the allowed fields only: no solution can be kept in the state.
+      const practice = readPractice(await api<unknown>(`/practices/${id}`))
 
-      if (!isPractice(answer)) {
+      if (!practice) {
         throw new ApiError(200, 'La API ha respondido algo inesperado.')
       }
 
-      return answer
+      return practice
     },
     refetchInterval: (query) =>
       query.state.data?.status === 'generating' ? PRACTICE_POLL_MS : false,

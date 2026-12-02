@@ -17,6 +17,18 @@ export type Estimate = {
 
 export type PracticeCreated = { id: number; status: string }
 
+/** A question as the browser keeps it. There is no field for the solution:
+ * `readPractice` copies only these, so even a solution that arrived by
+ * mistake never reaches the state. */
+export type Question = {
+  question_id: number
+  position: number
+  statement: string
+  options: { id: number; content: string }[]
+  selected_option_id: number | null
+  is_flagged: boolean
+}
+
 /** GET /practices/{id}. While generating (or a timed test not yet started) the
  * questions are empty: only the progress is shown. */
 export type Practice = {
@@ -32,6 +44,7 @@ export type Practice = {
   deadline_at: string | null
   server_now: string
   submit_reason: string | null
+  questions: Question[]
 }
 
 /** One test of GET /practices. */

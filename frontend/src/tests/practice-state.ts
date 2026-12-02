@@ -51,5 +51,13 @@ export function describeLimit(seconds: number | null): string {
   return `${unit(hours, 'hora', 'horas')} y ${unit(rest, 'minuto', 'minutos')}`
 }
 
+/** The question in the address (?pregunta=3), kept inside the real range, so
+ * reloading the page comes back to the same place. Anything else is the first. */
+export function questionIndex(param: string | null, total: number): number {
+  if (!/^[1-9]\d{0,5}$/.test(param ?? '')) return 0
+
+  return Math.min(Number(param), total) - 1
+}
+
 /** How long to wait without progress before saying it is slow. */
 export const STALL_MS = 90_000

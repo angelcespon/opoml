@@ -33,6 +33,7 @@ const practiceOf = (over: Partial<Practice> = {}): Practice => ({
   deadline_at: null,
   server_now: '2026-12-02T10:00:00Z',
   submit_reason: null,
+  questions: [],
   ...over,
 })
 
@@ -245,8 +246,8 @@ describe('Tu test: ready, partial and failed', () => {
     expect(screen.getByText('15 preguntas')).toBeTruthy()
     expect(screen.getByText('45 minutos')).toBeTruthy()
     expect(screen.getByText('Con penalización')).toBeTruthy()
-    // Starting belongs to the next screen: nothing to press yet.
-    expect(screen.queryByRole('button', { name: /Empezar/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Empezar' })).toBeTruthy()
+    expect(screen.getByText(/El reloj de 45 minutos no corre hasta que pulses «Empezar»/)).toBeTruthy()
   })
 
   test('no limit and no penalty are told as such', async () => {
@@ -271,7 +272,7 @@ describe('Tu test: ready, partial and failed', () => {
     expect(screen.getByRole('link', { name: 'Volver a configurar' }).getAttribute('href')).toBe(
       '/tests/nuevo?documentos=1',
     )
-    expect(screen.queryByRole('button', { name: /Empezar/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Empezar con las 9 que hay' })).toBeTruthy()
   })
 
   test('a failed test says nothing was charged', async () => {
@@ -295,7 +296,6 @@ describe('Tu test: ready, partial and failed', () => {
   })
 
   test.each([
-    ['in_progress', /ya está en curso/],
     ['submitted', /ya se ha entregado/],
   ] as const)('a test that is %s is said so', async (status, text) => {
     setup({ first: () => practiceOf({ status, generated_count: 15 }) })
