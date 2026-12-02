@@ -1,0 +1,137 @@
+/* OpoML design tokens: the only place with colours, type sizes, radii and
+ * shadows. Components use them by name (bg-primary, text-lg, rounded-md…), so
+ * the whole look changes here. src/theme.test.ts checks the contrast of every
+ * text pair and that components carry no literal values.
+ *
+ * Direction: calm and sober, for hours of reading. Warm off-white instead of
+ * pure white to reduce glare, one deep blue for actions, and green, red and
+ * amber only to mean right, wrong and doubtful. */
+
+:root {
+  color-scheme: light; /* native controls and scrollbars follow the theme */
+  --background: #f7f6f3;
+  --foreground: #1c2127;
+  --card: #ffffff;
+  --card-foreground: #1c2127;
+  --popover: #ffffff;
+  --popover-foreground: #1c2127;
+  --primary: #1f4e79;
+  --primary-foreground: #ffffff;
+  --secondary: #eceae4;
+  --secondary-foreground: #1c2127;
+  --muted: #efede8;
+  --muted-foreground: #4f565e;
+  --accent: #e6eef6;
+  --accent-foreground: #163a5c;
+  --success: #1c6341;
+  --success-foreground: #ffffff;
+  --success-soft: #e5f2ea;
+  --destructive: #9f2f27;
+  --destructive-foreground: #ffffff;
+  --destructive-soft: #fbe9e7;
+  --warning: #7a4a00;
+  --warning-foreground: #ffffff;
+  --warning-soft: #fbefd8;
+  --border: #dedad2;
+  --input: #858075;
+  --ring: #2f6ea8;
+  --radius: 0.5rem;
+  --elevation: 0 1px 2px rgb(28 33 39 / 0.06), 0 4px 16px rgb(28 33 39 / 0.05);
+  --overlay: rgb(28 33 39 / 0.45); /* behind dialogs */
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #14171b;
+  --foreground: #e6e4df;
+  --card: #1b1f25;
+  --card-foreground: #e6e4df;
+  --popover: #1b1f25;
+  --popover-foreground: #e6e4df;
+  --primary: #8ab8e6;
+  --primary-foreground: #0d1a27;
+  --secondary: #262b32;
+  --secondary-foreground: #e6e4df;
+  --muted: #22272e;
+  --muted-foreground: #a9afb7;
+  --accent: #1e2f42;
+  --accent-foreground: #cfe2f5;
+  --success: #82c9a2;
+  --success-foreground: #0b2316;
+  --success-soft: #162a20;
+  --destructive: #f09c94;
+  --destructive-foreground: #2c0d0a;
+  --destructive-soft: #2f1c1b;
+  --warning: #e3b661;
+  --warning-foreground: #261a02;
+  --warning-soft: #2c2415;
+  --border: #31373f;
+  --input: #6f7782;
+  --ring: #8ab8e6;
+  --elevation: 0 1px 2px rgb(0 0 0 / 0.4);
+  --overlay: rgb(0 0 0 / 0.65);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) * 1.25);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-4xl: calc(var(--radius) * 4);
+
+  --shadow-card: var(--elevation);
+}
+
+@theme {
+  /* Geist is served from the app itself: no requests to third parties. */
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+
+  /* Larger than usual: legibility first. text-lg is the reading size, for
+     questions, answers and explanations. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.55;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.7;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.45;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.3;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 1.2;
+
+  /* Line length for long text. */
+  --container-reading: 68ch;
+}
