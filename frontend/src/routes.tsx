@@ -1,0 +1,25 @@
+import type { RouteObject } from 'react-router'
+
+import { RequireAuth } from '@/auth/RequireAuth'
+import { DesignSample } from '@/design/DesignSample'
+import { AppLayout } from '@/screens/AppLayout'
+import { HomeScreen } from '@/screens/HomeScreen'
+import { LoginScreen } from '@/screens/LoginScreen'
+
+export const routes: RouteObject[] = [
+  { path: '/entrar', element: <LoginScreen /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: [{ path: '/', element: <HomeScreen /> }],
+      },
+    ],
+  },
+  // The design sample, only while developing.
+  ...(import.meta.env.DEV
+    ? [{ path: '/muestra', element: <DesignSample /> }]
+    : []),
+  { path: '*', element: <p className="p-8">Esta página no existe.</p> },
+]
