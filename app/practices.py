@@ -4,6 +4,8 @@
 # server here: no query of this module reads is_correct, distractor_rank, the
 # explanation or the source quote.
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
@@ -47,6 +49,73 @@ class PracticeCreate(Selection):
     # Left out: the profile's preference. null for the time: no limit.
     time_limit_seconds: int | None = Field(default=None, ge=1, le=10800)
     penalty_mode: Literal["none", "standard"] | None = None
+    # Chosen by the client. Repeating a request with the same id (after a
+    # network error or a timeout) returns the test already created instead of
+    # creating a second one. Left out: no protection (scripts).
+    client_request_id: UUID | None = None
+
+
+def request_fingerprint(body: PracticeCreate) -> str:
+    """The same request always gives the same text, however it was written.
+
+    The ids are sorted (their order means nothing) and the time limit tells
+    "left out" (the profile's value) from a number or null. The client_request_id
+    itself is not part of it.
+    """
+    canonical = {
+        "documents": sorted(set(body.document_ids)),
+        "topics": sorted(set(body.topic_ids)),
+        "origin_topic_id": body.origin_topic_id,
+        "question_count": body.question_count,
+        "option_count": body.option_count,
+        "time_limit": (
+            body.time_limit_seconds
+            if "time_limit_seconds" in body.model_fields_set
+            else "profile"
+        ),
+        "penalty_mode": body.penalty_mode,
+    }
+
+    return hashlib.sha256(
+        json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def find_replay(
+    connection, user_id: UUID, body: PracticeCreate, fingerprint: str
+) -> "PracticeCreated | None":
+    """The test this request already created, if any.
+
+    Two requests with the same id wait for each other (an advisory lock, held
+    until the transaction ends), so the second one always sees the first one's
+    test instead of racing it. The same id with another body is a client bug:
+    409, never a silent reuse.
+    """
+    connection.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"practice-request:{user_id}:{body.client_request_id}"},
+    )
+    row = connection.execute(
+        text(
+            """
+            SELECT id, status, request_hash
+            FROM public.practices
+            WHERE user_id = :user_id AND client_request_id = :request_id
+            """
+        ),
+        {"user_id": user_id, "request_id": body.client_request_id},
+    ).one_or_none()
+
+    if row is None:
+        return None
+
+    if row.request_hash != fingerprint:
+        raise HTTPException(
+            status_code=409,
+            detail="That request id was already used with different data",
+        )
+
+    return PracticeCreated(id=row.id, status=row.status)
 
 
 class Estimate(BaseModel):
@@ -231,6 +300,18 @@ def create_practice(
         with engine.begin() as connection:
             profile = read_profile(connection, user_id)
 
+            # A repeated request returns what it created the first time, before
+            # anything is checked or reserved again (even if the daily limit
+            # has run out in the meantime). The lookup, the reservation and
+            # the insert share this transaction.
+            fingerprint = request_fingerprint(body)
+
+            if body.client_request_id is not None:
+                replay = find_replay(connection, user_id, body, fingerprint)
+
+                if replay is not None:
+                    return replay
+
             if body.origin_topic_id is not None:
                 require_topic(connection, user_id, body.origin_topic_id)
 
@@ -285,15 +366,22 @@ def create_practice(
                     INSERT INTO public.practices
                         (user_id, status, requested_question_count,
                          option_count, source_mode, correction_mode,
-                         penalty_mode, time_limit_seconds, origin_topic_id)
+                         penalty_mode, time_limit_seconds, origin_topic_id,
+                         client_request_id, request_hash)
                     VALUES
                         (:user_id, 'generating', :question_count,
                          :option_count, 'generate', 'end',
-                         :penalty_mode, :time_limit, :origin_topic_id)
+                         :penalty_mode, :time_limit, :origin_topic_id,
+                         :request_id, :request_hash)
                     RETURNING id
                     """
                 ),
                 {
+                    "request_id": body.client_request_id,
+                    # Both or neither: the table's CHECK demands it.
+                    "request_hash": (
+                        fingerprint if body.client_request_id else None
+                    ),
                     "user_id": user_id,
                     "question_count": body.question_count,
                     "option_count": (

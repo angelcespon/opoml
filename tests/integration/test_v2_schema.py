@@ -269,6 +269,44 @@ def test_practice_question_count_accepts_limits(b, count):
     b.practice(b.user(), requested_question_count=count)
 
 
+REQUEST_ID = "6f1c9d52-8a3e-4c1b-9d57-0a6b2f4e7c11"
+REQUEST_HASH = "a" * 64
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"client_request_id": REQUEST_ID},  # an id without its hash
+        {"request_hash": REQUEST_HASH},  # a hash without its id
+        {"client_request_id": REQUEST_ID, "request_hash": "short"},
+        {"client_request_id": REQUEST_ID, "request_hash": "A" * 64},  # not lower hex
+        {"client_request_id": REQUEST_ID, "request_hash": "g" * 64},
+    ],
+)
+def test_practice_request_id_and_hash_come_together_and_well_formed(b, values):
+    with rejected(b.conn, "practices_request_pair_check"):
+        b.practice(b.user(), **values)
+
+
+def test_practice_request_id_accepts_both_or_neither(b):
+    user = b.user()
+
+    b.practice(user)
+    b.practice(user)  # several without an id are fine: NULLs do not clash
+    b.practice(user, client_request_id=REQUEST_ID, request_hash=REQUEST_HASH)
+
+
+def test_practice_request_id_is_unique_per_user_not_across_users(b):
+    alice, bob = b.user(), b.user()
+    b.practice(alice, client_request_id=REQUEST_ID, request_hash=REQUEST_HASH)
+
+    with rejected(b.conn, "practices_user_request_key"):
+        b.practice(alice, client_request_id=REQUEST_ID, request_hash="b" * 64)
+
+    # Another user may use the same id.
+    b.practice(bob, client_request_id=REQUEST_ID, request_hash=REQUEST_HASH)
+
+
 def test_last_result_empty_or_known_value(b):
     user = b.user()
     question = b.question(user, b.document(user), b.job(user))
@@ -975,4 +1013,4 @@ def test_guard_accepts_local_opoml_test():
 
 def test_migrations_directory_is_where_the_tests_expect_it():
     assert MIGRATIONS_DIR.is_dir()
-    assert len(migration_files()) == 5
+    assert len(migration_files()) == 6
