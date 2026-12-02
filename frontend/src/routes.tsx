@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 
 import { RequireAuth } from '@/auth/RequireAuth'
 import { DesignSample } from '@/design/DesignSample'
+import { LibraryScreen } from '@/library/LibraryScreen'
 import { AppLayout } from '@/screens/AppLayout'
 import { HomeScreen } from '@/screens/HomeScreen'
 import { LoginScreen } from '@/screens/LoginScreen'
@@ -13,7 +14,10 @@ export const routes: RouteObject[] = [
     children: [
       {
         element: <AppLayout />,
-        children: [{ path: '/', element: <HomeScreen /> }],
+        children: [
+          { path: '/', element: <HomeScreen /> },
+          { path: '/biblioteca', element: <LibraryScreen /> },
+        ],
       },
     ],
   },
