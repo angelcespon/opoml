@@ -248,6 +248,11 @@ export function LibraryScreen() {
       {dialog?.kind === 'newFolder' && (
         <NameDialog
           title="Nueva carpeta"
+          description={
+            current
+              ? `Se creará dentro de «${current.name}».`
+              : 'Se creará en el nivel superior.'
+          }
           label="Nombre de la carpeta"
           submitLabel="Crear"
           maxLength={100}
@@ -258,6 +263,7 @@ export function LibraryScreen() {
       {dialog?.kind === 'renameFolder' && current && (
         <NameDialog
           title="Renombrar carpeta"
+          description="El nombre no puede repetirse dentro de la misma carpeta."
           label="Nombre de la carpeta"
           initial={current.name}
           submitLabel="Guardar"

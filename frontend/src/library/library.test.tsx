@@ -289,6 +289,17 @@ describe('Biblioteca: carpetas y documentos', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Tema 2', parent_id: 1 })
   })
 
+  test('the dialogs say where the folder goes, not the label again', async () => {
+    setup({ topics: temario, documents: [] }, '/biblioteca?carpeta=1')
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nueva carpeta/ }))
+    expect((await screen.findByRole('dialog')).textContent).toContain('Se creará dentro de «Temario».')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Renombrar carpeta/ }))
+    expect((await screen.findByRole('dialog')).textContent).toContain('no puede repetirse')
+  })
+
   test('at the depth limit the button to create folders is gone', async () => {
     const chain = [1, 2, 3, 4, 5].map((id) => topic(id, `N${id}`, id === 1 ? null : id - 1))
 

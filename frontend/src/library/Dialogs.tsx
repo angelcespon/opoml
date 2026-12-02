@@ -55,7 +55,8 @@ export function NameDialog({
   maxLength,
   onSubmit,
   onClose,
-}: Shell & {
+}: Omit<Shell, 'description'> & {
+  description: string
   label: string
   initial?: string
   submitLabel: string
@@ -72,7 +73,7 @@ export function NameDialog({
         <form onSubmit={run} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description ?? label}</DialogDescription>
+            <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
             <Label htmlFor="library-name">{label}</Label>
