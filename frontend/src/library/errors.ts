@@ -19,8 +19,10 @@ const BY_DETAIL: [RegExp, string][] = [
 export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'No se ha podido completar la acción.'
 
-  // Status 0 and our own messages are already in Spanish.
-  if (error.status === 0 || /[áéíóúñ¿]/.test(error.message)) return error.message
+  // Status 0 (no answer) and 200 (an answer that is not the API's) carry
+  // messages we wrote, already in Spanish. Not decided by accents: «La API ha
+  // respondido algo inesperado.» has none.
+  if (error.status === 0 || error.status === 200) return error.message
 
   if (typeof error.detail === 'string') {
     const found = BY_DETAIL.find(([pattern]) => pattern.test(error.detail as string))

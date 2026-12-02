@@ -4,37 +4,14 @@
 // The card is never empty: loading, error or data. An answer that is not what
 // the API sends is an error, not a blank card.
 
-import { useQuery } from '@tanstack/react-query'
-
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { ApiError } from '@/lib/api'
-import { useApi } from '@/lib/api-context'
-
-type Me = { usage: { limit: number; remaining: number } }
+import { useMe } from '@/lib/me'
 
 const number = new Intl.NumberFormat('es-ES')
 
-function isMe(value: unknown): value is Me {
-  const usage = (value as Me | null)?.usage
-
-  return typeof usage?.limit === 'number' && typeof usage?.remaining === 'number'
-}
-
 export function HomeScreen() {
-  const api = useApi()
-  const me = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => {
-      const answer = await api<unknown>('/me')
-
-      if (!isMe(answer)) {
-        throw new ApiError(200, 'La API ha respondido algo inesperado.')
-      }
-
-      return answer
-    },
-  })
+  const me = useMe()
 
   return (
     <div className="flex flex-col gap-4">

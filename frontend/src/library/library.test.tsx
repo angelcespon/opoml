@@ -257,11 +257,18 @@ describe('Biblioteca: carpetas y documentos', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy()
   })
 
-  test('there is no «Crear test» button until that screen exists', async () => {
+  test('«Crear test con estos» appears only when something is chosen', async () => {
     setup({ topics: temario, documents: [doc(1, 'ley.pdf')] })
     await screen.findByText('ley.pdf')
 
-    expect(screen.queryByText(/crear test/i)).toBeNull()
+    expect(screen.queryByText(/crear test con estos/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Elegir ley.pdf para un test' }))
+    expect(screen.getByRole('button', { name: 'Crear test con estos' })).toBeTruthy()
+    expect(screen.getByText('1 documento elegido')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar selección' }))
+    expect(screen.queryByText(/crear test con estos/i)).toBeNull()
   })
 
   test('creating a folder with a name already used shows the refusal at the field', async () => {
@@ -493,6 +500,97 @@ describe('Biblioteca: acciones sobre un documento', () => {
 
     expect(await screen.findByText('Procesando…')).toBeTruthy()
     expect(screen.getByText(/No se ha podido procesar\. El PDF no tiene texto\./)).toBeTruthy()
+  })
+})
+
+describe('Biblioteca: elegir contenido para un test', () => {
+  test('only processed documents can be chosen', async () => {
+    setup({
+      topics: [],
+      documents: [
+        doc(1, 'listo.pdf'),
+        doc(2, 'procesando.pdf', [], 'processing'),
+        doc(3, 'fallido.pdf', [], 'failed'),
+      ],
+    })
+    await screen.findByText('listo.pdf')
+
+    const box = (name: string) =>
+      screen.getByRole('checkbox', { name: `Elegir ${name} para un test` }) as HTMLInputElement
+
+    expect(box('listo.pdf').disabled).toBe(false)
+    expect(box('procesando.pdf').disabled).toBe(true)
+    expect(box('fallido.pdf').disabled).toBe(true)
+  })
+
+  test('the chosen documents go in the URL, with the folder as origin', async () => {
+    const { router } = setup(
+      { topics: temario, documents: [doc(1, 'a.pdf', [2]), doc(2, 'b.pdf', [2])] },
+      '/biblioteca?carpeta=2',
+    )
+    await screen.findByText('a.pdf')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Elegir a.pdf para un test' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Elegir b.pdf para un test' }))
+    expect(screen.getByText('2 documentos elegidos')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Crear test con estos' }))
+
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname + router.state.location.search).toBe(
+        '/tests/nuevo?documentos=1%2C2&origen=2',
+      ),
+    )
+  })
+
+  test('at the top level there is no origin folder', async () => {
+    const { router } = setup({ topics: temario, documents: [doc(7, 'a.pdf')] })
+    await screen.findByText('a.pdf')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Elegir a.pdf para un test' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Crear test con estos' }))
+
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?documentos=7'))
+  })
+
+  test('a folder can be used as a whole, with its subfolders', async () => {
+    const { router } = setup({ topics: temario, documents: [] }, '/biblioteca?carpeta=1')
+
+    fireEvent.click(await screen.findByRole('button', { name: /Crear test de esta carpeta/ }))
+
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?carpetas=1&origen=1'))
+  })
+
+  test('there is no «de esta carpeta» button at the top level', async () => {
+    setup({ topics: temario, documents: [] })
+    await screen.findByRole('link', { name: 'Temario' })
+
+    expect(screen.queryByRole('button', { name: /de esta carpeta/ })).toBeNull()
+  })
+
+  test('the choice does not follow you into another folder', async () => {
+    setup({ topics: temario, documents: [doc(1, 'a.pdf', [1, 2])] })
+    await screen.findByText('a.pdf')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Elegir a.pdf para un test' }))
+    expect(screen.getByText('1 documento elegido')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Temario' }))
+    await screen.findByRole('link', { name: 'Tema 1' })
+
+    // Nothing chosen out of sight in the new folder.
+    expect(screen.queryByText(/documento elegido/)).toBeNull()
+    expect(
+      (screen.getByRole('checkbox', { name: 'Elegir a.pdf para un test' }) as HTMLInputElement).checked,
+    ).toBe(false)
+  })
+
+  test('each checkbox has a touch area of 44 px', async () => {
+    setup({ topics: [], documents: [doc(1, 'a.pdf')] })
+    await screen.findByText('a.pdf')
+
+    const label = screen.getByRole('checkbox', { name: /Elegir a.pdf/ }).closest('label')!
+
+    expect(label.className).toContain('size-11')
   })
 })
 

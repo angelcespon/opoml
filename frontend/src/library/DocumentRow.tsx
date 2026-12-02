@@ -38,6 +38,8 @@ type Props = {
   item: DocumentItem
   /** Set inside a folder: offers «Quitar de esta carpeta». */
   inFolder: boolean
+  selected: boolean
+  onToggleSelected: () => void
   onRename: () => void
   onAddToFolder: () => void
   onRemoveFromFolder: () => void
@@ -47,16 +49,31 @@ type Props = {
 export function DocumentRow({
   item,
   inFolder,
+  selected,
+  onToggleSelected,
   onRename,
   onAddToFolder,
   onRemoveFromFolder,
   onDelete,
 }: Props) {
   const name = item.filename
+  // A test can only use a document that has been processed.
+  const ready = item.status === 'ready'
 
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-card p-4">
-      <div className="min-w-0 flex-1 basis-56">
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-border bg-card p-4">
+      <label className="flex size-11 shrink-0 items-center justify-center">
+        <input
+          type="checkbox"
+          className="size-5 accent-primary"
+          checked={selected && ready}
+          disabled={!ready}
+          aria-label={`Elegir ${name} para un test`}
+          title={ready ? undefined : 'Solo se pueden elegir documentos ya procesados'}
+          onChange={onToggleSelected}
+        />
+      </label>
+      <div className="min-w-0 flex-1 basis-48">
         <DocumentName name={name} />
         <Status item={item} />
       </div>

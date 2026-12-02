@@ -2,10 +2,11 @@
 // in the URL, so the browser's back button goes up and a link can be shared.
 
 import { useEffect, useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderPlus, ListChecks, Pencil, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { selectionPath } from '@/tests/selection'
 
 import { ConfirmDialog, NameDialog, PickFolderDialog } from './Dialogs'
 import { DocumentRow } from './DocumentRow'
@@ -59,6 +60,10 @@ export function LibraryScreen() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [undo, setUndo] = useState<Undo | null>(null)
+  const [selection, setSelection] = useState<{ folderId: number | null; ids: number[] }>({
+    folderId: null,
+    ids: [],
+  })
 
   // The offer to undo lasts a few seconds, then it goes away on its own.
   useEffect(() => {
@@ -109,6 +114,21 @@ export function LibraryScreen() {
   const shown = documentsIn(documents.data, currentId)
   const close = () => setDialog(null)
 
+  // The choice belongs to the folder where it was made: in another folder it
+  // starts empty, so nothing is selected out of sight.
+  const chosen = new Set(
+    selection.folderId === currentId
+      ? selection.ids.filter((id) => documents.data.some((item) => item.id === id && item.status === 'ready'))
+      : [],
+  )
+
+  function toggle(id: number) {
+    const next = new Set(chosen)
+
+    if (!next.delete(id)) next.add(id)
+    setSelection({ folderId: currentId, ids: [...next] })
+  }
+
   const linkedIds = (item: DocumentItem) => new Set(item.topic_ids)
 
   return (
@@ -149,6 +169,14 @@ export function LibraryScreen() {
         )}
         {current && (
           <>
+            <Button
+              variant="outline"
+              onClick={() =>
+                navigate(selectionPath({ topicIds: [current.id], originTopicId: current.id }))
+              }
+            >
+              <ListChecks aria-hidden /> Crear test de esta carpeta
+            </Button>
             <Button variant="outline" onClick={() => setDialog({ kind: 'renameFolder' })}>
               <Pencil aria-hidden /> Renombrar carpeta
             </Button>
@@ -211,6 +239,29 @@ export function LibraryScreen() {
         </section>
       )}
 
+      {chosen.size > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary bg-accent p-4 text-accent-foreground">
+          <p className="flex-1 basis-48 font-medium">
+            {chosen.size} {chosen.size === 1 ? 'documento elegido' : 'documentos elegidos'}
+          </p>
+          <Button
+            onClick={() =>
+              navigate(
+                selectionPath({ documentIds: [...chosen], originTopicId: currentId }),
+              )
+            }
+          >
+            Crear test con estos
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setSelection({ folderId: currentId, ids: [] })}
+          >
+            Quitar selección
+          </Button>
+        </div>
+      )}
+
       <section aria-label="Documentos" className="flex flex-col gap-2">
         {shown.length === 0 ? (
           <p className="text-muted-foreground">
@@ -225,6 +276,8 @@ export function LibraryScreen() {
                 key={item.id}
                 item={item}
                 inFolder={current !== null}
+                selected={chosen.has(item.id)}
+                onToggleSelected={() => toggle(item.id)}
                 onRename={() => setDialog({ kind: 'renameDocument', item })}
                 onAddToFolder={() => setDialog({ kind: 'addToFolder', item })}
                 onDelete={() => setDialog({ kind: 'deleteDocument', item })}
