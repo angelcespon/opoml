@@ -4,6 +4,7 @@
 import { LogOut } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 
+import { ThemeButton } from '@/appearance/ThemeButton'
 import { useAuth } from '@/auth/context'
 import { Button } from '@/components/ui/button'
 
@@ -35,6 +36,7 @@ export function AppLayout() {
           <p className="min-w-0 truncate text-sm text-muted-foreground">
             {email}
           </p>
+          <ThemeButton />
           <Button variant="outline" onClick={() => void signOut()}>
             <LogOut aria-hidden /> Cerrar sesión
           </Button>

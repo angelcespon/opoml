@@ -2,6 +2,7 @@ import { Eye, EyeOff, LoaderCircle } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
+import { ThemeButton } from '@/appearance/ThemeButton'
 import { useAuth } from '@/auth/context'
 import { Button } from '@/components/ui/button'
 import {
@@ -55,7 +56,10 @@ export function LoginScreen() {
   }
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center px-4 py-8">
+    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-4 px-4 py-8">
+      <div className="flex justify-end">
+        <ThemeButton />
+      </div>
       <Card className="shadow-card">
         <CardHeader className="gap-2">
           <h1 className="text-2xl font-semibold">

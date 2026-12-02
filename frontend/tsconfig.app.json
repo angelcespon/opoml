@@ -24,5 +24,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["src/theme.test.ts"]
+  "exclude": ["src/theme.test.ts", "src/index-html.test.ts"]
 }

@@ -11,11 +11,10 @@ import {
   FileText,
   FolderClosed,
   LoaderCircle,
-  Moon,
-  Sun,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
+import { ThemeButton } from '@/appearance/ThemeButton'
 import { DocumentName } from '@/components/DocumentName'
 import { QuestionCard } from '@/components/test/QuestionCard'
 import { QuestionPanel } from '@/components/test/QuestionPanel'
@@ -73,19 +72,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="text-xl font-semibold">{title}</h2>
       {children}
     </section>
-  )
-}
-
-function ThemeToggle() {
-  const [dark, setDark] = useState(ask().get('theme') === 'dark')
-
-  document.documentElement.classList.toggle('dark', dark)
-
-  return (
-    <Button variant="outline" onClick={() => setDark(!dark)} aria-pressed={dark}>
-      {dark ? <Sun aria-hidden /> : <Moon aria-hidden />}
-      {dark ? 'Tema claro' : 'Tema oscuro'}
-    </Button>
   )
 }
 
@@ -375,7 +361,7 @@ export function DesignSample() {
             Página de muestra con contenido inventado.
           </p>
         </div>
-        <ThemeToggle />
+        <ThemeButton />
       </header>
 
       {!only && <Basics />}

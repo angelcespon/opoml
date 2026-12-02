@@ -6,8 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { ThemeProvider } from '@/appearance/ThemeProvider'
 import { ApiError, createApi, type Api } from '@/lib/api'
 import { ApiContext } from '@/lib/api-context'
 import { isSecretKey, readConfig } from '@/lib/config'
@@ -16,7 +17,18 @@ import { routes } from '@/routes'
 import { AuthProvider } from './AuthProvider'
 import type { AuthClient } from './context'
 
-afterEach(cleanup)
+beforeEach(() => {
+  // The screens carry the theme button; jsdom has no matchMedia.
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 type Listener = (event: string, session: unknown) => void
 
@@ -56,13 +68,15 @@ function open(path: string, auth = fakeAuth()) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
 
   render(
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider client={auth as unknown as AuthClient}>
-        <ApiContext.Provider value={api}>
-          <RouterProvider router={router} />
-        </ApiContext.Provider>
-      </AuthProvider>
-    </QueryClientProvider>,
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider client={auth as unknown as AuthClient}>
+          <ApiContext.Provider value={api}>
+            <RouterProvider router={router} />
+          </ApiContext.Provider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>,
   )
 
   return { auth, queryClient, router }
