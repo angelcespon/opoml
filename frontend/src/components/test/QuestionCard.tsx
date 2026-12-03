@@ -1,4 +1,4 @@
-import { Flag } from 'lucide-react'
+import { Eraser, Flag } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -46,7 +46,9 @@ export function QuestionCard({
           </p>
           {timer}
         </div>
-        <h2 id="question" className="max-w-reading text-lg font-medium">
+        {/* text-pretty: the base style balances every h2 (right for short
+            titles), which cuts a long statement well before the card's edge. */}
+        <h2 id="question" className="max-w-reading text-lg font-medium text-pretty">
           {statement}
         </h2>
       </CardHeader>
@@ -70,10 +72,11 @@ export function QuestionCard({
 
         <div className="flex flex-wrap justify-between gap-3">
           <Button
-            variant="ghost"
+            variant="outline"
             disabled={selectedId === null}
             onClick={() => onSelect(null)}
           >
+            <Eraser aria-hidden />
             Quitar respuesta
           </Button>
           <Button variant="outline" aria-pressed={flagged} onClick={onFlag}>

@@ -93,6 +93,22 @@ describe('question', () => {
     expect(screen.queryByText('Revisar y entregar')).toBeNull()
   })
 
+  test('a long statement is not balanced: the base style balances every h2, which cuts it short', () => {
+    card(0)
+
+    expect(screen.getByRole('heading', { level: 2 }).className).toContain('text-pretty')
+  })
+
+  test('«Quitar respuesta» is recognisable as a button: it has a border and an icon', () => {
+    card(0)
+
+    const button = screen.getByRole('button', { name: 'Quitar respuesta' })
+
+    // Not the borderless ghost style, which reads as plain text.
+    expect(button.className).toContain('border-border')
+    expect(button.querySelector('svg')).not.toBeNull()
+  })
+
   test('the last question offers to review and submit instead', () => {
     const { onGoTo, onReview } = card(2)
     expect(screen.queryByRole('button', { name: 'Siguiente' })).toBeNull()

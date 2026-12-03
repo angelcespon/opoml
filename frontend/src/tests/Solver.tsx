@@ -166,6 +166,14 @@ export function Solver({
 
   return (
     <div className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start">
+      {remaining !== null && (
+        // Its own row with a fixed height, so the card does not jump when the
+        // clock turns amber and grows a label; stuck to the top on a phone so
+        // it stays in sight however long the statement is.
+        <div className="sticky top-0 z-10 -mx-4 flex min-h-12 items-center border-b border-border bg-background px-4 lg:static lg:col-span-3 lg:mx-0 lg:border-0 lg:px-0">
+          <Timer seconds={remaining} />
+        </div>
+      )}
       <div className="flex flex-col gap-4 lg:col-span-2">
         {lost.map((message) => (
           <p key={message} role="alert" className="rounded-lg bg-destructive-soft p-3 text-destructive">
@@ -194,7 +202,6 @@ export function Solver({
           options={question.options}
           selectedId={chosen(question)}
           flagged={doubtful(question)}
-          timer={remaining === null ? undefined : <Timer seconds={remaining} />}
           onSelect={(option) => answers.set(question.question_id, option, question.selected_option_id)}
           onFlag={() => flags.set(question.question_id, !doubtful(question), question.is_flagged)}
           onGoTo={goTo}

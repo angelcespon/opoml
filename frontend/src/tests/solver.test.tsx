@@ -571,6 +571,42 @@ describe('Resolver: el reloj', () => {
     expect(screen.getByRole('timer').textContent).toBe('01:30')
   })
 
+  test('the clock has its own row, stuck to the top on a phone, outside the question card', async () => {
+    mount(timed)
+
+    await screen.findByText('Enunciado 1')
+
+    const bar = screen.getByRole('timer').closest('div.sticky')!
+
+    expect(bar).not.toBeNull()
+    expect(bar.className).toContain('top-0')
+    expect(bar.className).toContain('lg:static')
+    // Not inside the card: a long statement scrolls and the clock stays.
+    expect(screen.getByRole('timer').closest('[data-slot="card"]')).toBeNull()
+  })
+
+  test('the space of the clock does not change when it turns amber or red', async () => {
+    vi.useFakeTimers()
+    mount({ limit: 600, deadlineIn: 400 })
+
+    await tick(0)
+
+    const bar = screen.getByRole('timer').closest('div.sticky')!
+    const normal = bar.className
+
+    expect(bar.textContent).not.toContain('Poco tiempo')
+
+    await tick(150_000) // 250 s left: amber, with a label
+    expect(screen.getByRole('timer').closest('div.sticky')).toBe(bar)
+    expect(bar.textContent).toContain('Poco tiempo')
+    expect(bar.className).toBe(normal)
+
+    await tick(200_000) // 50 s left: red
+    expect(bar.textContent).toContain('Último minuto')
+    expect(bar.className).toBe(normal)
+    expect(bar.className).toContain('min-h-12')
+  })
+
   test('a test with no limit has no clock', async () => {
     mount()
 
