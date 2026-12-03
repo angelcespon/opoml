@@ -130,19 +130,6 @@ python -m uvicorn app.main:app --reload
 - API: http://127.0.0.1:8000/
 - Interactive documentation: http://127.0.0.1:8000/docs
 
-## Run the API with Docker
-
-For running and testing locally, not for deployment. From the project root:
-
-```bash
-docker build -t opoml-api .
-docker run --rm --env-file .env -p 127.0.0.1:8000:8000 opoml-api
-```
-
-- The image holds no secrets: the settings are read from the environment when the container starts. Unlike the application, `docker --env-file` keeps quotes as part of the value, so write the values in `.env` without them.
-- `.dockerignore` is an allowlist: only `requirements.txt` and `app/*.py` reach the image. A subpackage of `app/` or a file that is not `.py` must be added to it, or it is silently left out.
-- Known limit: `tiktoken` downloads its tokenizer from the internet the first time a document is processed and keeps it in the temporary directory. Every new container downloads it again, and without internet access processing fails.
-
 ## Run the web interface
 
 The web interface needs the API running and `FRONTEND_ORIGINS=http://localhost:5173` in the API's `.env`. In another terminal:
@@ -203,6 +190,53 @@ Every route except `/` requires `Authorization: Bearer <Supabase access token>`.
 `GET /me` creates the profile on the first authenticated request. The daily day is the calendar day in Europe/Madrid.
 
 The V0 endpoints (`/questions`, `/attempts`, `/topics/validate`, `/topics/{id}/performance`, `/documents/{id}/ask`, `/documents/{id}/generate-questions`) were removed and now return `404`.
+
+## Run with Docker
+
+For running and testing locally, **not for deployment**. It needs Docker with Compose v2 and `buildx`. Every port is published on `127.0.0.1` only. All commands run from the project root.
+
+### API and web interface
+
+With `.env` and `frontend/.env.local` filled in as described above:
+
+```bash
+docker compose --env-file frontend/.env.local --profile app up --build
+```
+
+- Web interface: http://localhost:8080 (use `localhost`, not `127.0.0.1`: the API only allows that origin).
+- API: http://127.0.0.1:8000/
+- The API reads `.env` when the container starts; the images hold no secrets. Compose removes quotes, but **cuts a value at an unquoted `$`**: write such values in single quotes.
+- The `VITE_*` values are written into the JavaScript at build time, so changing them needs `--build`. They are public: never put a secret key there.
+- `docker compose config` prints the values of `.env`: do not paste its output anywhere.
+
+Stop it with `Ctrl+C`, then `docker compose --profile app down`.
+
+### Test database
+
+A throwaway PostgreSQL with pgvector on port `5433`, as an alternative to the local installation under "Local integration database". With `.env.test` filled in and `TEST_DB_PORT=5433`:
+
+```bash
+docker compose --env-file .env.test --profile test up -d --wait db
+python -m pytest tests/integration/ -v
+docker compose --profile test down
+```
+
+The data lives in memory and is lost when the container stops. The password is set when the container is created.
+
+The application itself cannot use this database: it requires TLS (`sslmode=require`) and the container has none.
+
+### Smoke test
+
+```bash
+bash scripts/smoke_docker.sh
+```
+
+It builds and starts everything with the fake values of `docker/smoke.env`, checks the images, the HTTP responses and the test database, and removes it all. No real service is called. It needs ports `5433`, `8000` and `8080` free.
+
+### Limits
+
+- `.dockerignore` is an allowlist: only `requirements.txt` and `app/*.py` reach the API image. A subpackage of `app/` or a file that is not `.py` must be added to it, or it is silently left out. `frontend/.dockerignore` works the same way.
+- `tiktoken` downloads its tokenizer from the internet the first time a document is processed and keeps it in the temporary directory. Every new container downloads it again, and without internet access processing fails.
 
 ## Manual checks against the real services
 
