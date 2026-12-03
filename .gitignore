@@ -7,6 +7,10 @@ __pycache__/
 /data/
 /experiment/
 
+# Local working notes (design, progress, study notes): not published
+/ESTUDIAR.md
+/docs/
+
 # Frontend
 node_modules/
 frontend/dist/
