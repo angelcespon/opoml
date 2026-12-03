@@ -141,7 +141,7 @@ npm install
 npm run dev      # http://localhost:5173
 ```
 
-Fill in `frontend/.env.local`: `VITE_SUPABASE_URL` (the project URL), `VITE_SUPABASE_ANON_KEY` (the public "anon" or "publishable" key), and `VITE_API_URL` (where the API runs, `http://127.0.0.1:8000` above). Everything in that file ends up in the browser: never put the `service_role` key or any other secret in it (the web reports a secret key as a configuration error). Sign in with an account created in Supabase (see "Users").
+Fill in `frontend/.env.local`: `VITE_SUPABASE_URL` (the project URL), `VITE_SUPABASE_ANON_KEY` (the public "anon" or "publishable" key), and `VITE_API_URL` (where the API runs, `http://127.0.0.1:8000` above). Everything in that file ends up in the browser: never put the `service_role` key or any other secret in it (the web reports a secret key as a configuration error, and `npm run build` fails, naming the variable, if any `VITE_*` value is an `sb_secret_` key or a `service_role` token; other kinds of secrets are not detected). Sign in with an account created in Supabase (see "Users").
 
 ### Endpoints
 
@@ -206,7 +206,7 @@ docker compose --env-file frontend/.env.local --profile app up --build
 - Web interface: http://localhost:8080 (use `localhost`, not `127.0.0.1`: the API only allows that origin).
 - API: http://127.0.0.1:8000/
 - The API reads `.env` when the container starts; the images hold no secrets. Compose removes quotes, but **cuts a value at an unquoted `$`**: write such values in single quotes.
-- The `VITE_*` values are written into the JavaScript at build time, so changing them needs `--build`. They are public: never put a secret key there.
+- The `VITE_*` values are written into the JavaScript at build time, so changing them needs `--build`. They are public: never put a secret key there. The build refuses a Supabase secret key, but the value may remain in Docker's build cache: rotate it and run `docker builder prune`.
 - `docker compose config` prints the values of `.env`: do not paste its output anywhere.
 
 Stop it with `Ctrl+C`, then `docker compose --profile app down`.

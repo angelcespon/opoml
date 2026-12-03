@@ -87,6 +87,16 @@ no_node() { compose exec -T web sh -c '! command -v node && test ! -e /web'; }
 check "no Node or sources in the final image" no_node
 check "runs without root" not_root "$(compose exec -T web id -u || true)"
 
+# A fake secret key must stop the build, and the log must not show it.
+if build_log=$(VITE_SUPABASE_ANON_KEY=sb_secret_zzleak0123456789 compose build --progress plain web 2>&1); then
+  code=0
+else
+  code=$?
+fi
+check "a secret key stops the web build" test "$code" -ne 0
+check "and the build says which variable" contains "$build_log" "VITE_SUPABASE_ANON_KEY: secret key"
+check "the build log does not show the key" lacks "$build_log" zzleak
+
 echo "--- Test database"
 check "published on 127.0.0.1:5433 only" equals "$(compose port db 5432 || true)" 127.0.0.1:5433
 password=$(sed -n 's/^TEST_DB_PASSWORD=//p' docker/smoke.env)
