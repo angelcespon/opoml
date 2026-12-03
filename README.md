@@ -130,6 +130,19 @@ python -m uvicorn app.main:app --reload
 - API: http://127.0.0.1:8000/
 - Interactive documentation: http://127.0.0.1:8000/docs
 
+## Run the API with Docker
+
+For running and testing locally, not for deployment. From the project root:
+
+```bash
+docker build -t opoml-api .
+docker run --rm --env-file .env -p 127.0.0.1:8000:8000 opoml-api
+```
+
+- The image holds no secrets: the settings are read from the environment when the container starts. Unlike the application, `docker --env-file` keeps quotes as part of the value, so write the values in `.env` without them.
+- `.dockerignore` is an allowlist: only `requirements.txt` and `app/*.py` reach the image. A subpackage of `app/` or a file that is not `.py` must be added to it, or it is silently left out.
+- Known limit: `tiktoken` downloads its tokenizer from the internet the first time a document is processed and keeps it in the temporary directory. Every new container downloads it again, and without internet access processing fails.
+
 ## Run the web interface
 
 The web interface needs the API running and `FRONTEND_ORIGINS=http://localhost:5173` in the API's `.env`. In another terminal:
