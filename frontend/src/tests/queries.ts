@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/api'
 import { useApi } from '@/lib/api-context'
 
 import { readPractice } from './practice-parse'
+import { readResult } from './result-parse'
 import { selectionKey } from './selection'
 import type { Estimate, HistoryItem, Selection } from './types'
 
@@ -82,6 +83,30 @@ export function usePractice(id: number) {
     },
     refetchInterval: (query) =>
       query.state.data?.status === 'generating' ? PRACTICE_POLL_MS : false,
+  })
+}
+
+/**
+ * The result of a submitted test. Asking for it also grades a test whose time
+ * ran out and nobody submitted (the server does it on this read), so a test
+ * that expired while the user was away opens here with its mark. It never
+ * changes afterwards: it is not read again by itself.
+ */
+export function useResult(id: number) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: ['review', id],
+    queryFn: async () => {
+      const result = readResult(await api<unknown>(`/practices/${id}/review`))
+
+      if (!result) {
+        throw new ApiError(200, 'La API ha respondido algo inesperado.')
+      }
+
+      return result
+    },
+    staleTime: Infinity,
   })
 }
 

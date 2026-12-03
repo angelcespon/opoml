@@ -47,6 +47,20 @@ export type Practice = {
   questions: Question[]
 }
 
+/** The result of a submitted test (the summary part of GET /practices/{id}/review). */
+export type Result = {
+  id: number
+  submit_reason: 'user' | 'timeout'
+  submitted_at: string
+  penalty_mode: string
+  option_count: number
+  correct: number
+  incorrect: number
+  unanswered: number
+  accuracy_percentage: number
+  score: number // out of 10
+}
+
 /** One test of GET /practices. */
 export type HistoryItem = {
   id: number

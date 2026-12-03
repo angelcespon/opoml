@@ -295,14 +295,6 @@ describe('Tu test: ready, partial and failed', () => {
     expect(screen.queryByRole('link', { name: 'Volver a configurar' })).toBeNull()
   })
 
-  test.each([
-    ['submitted', /ya se ha entregado/],
-  ] as const)('a test that is %s is said so', async (status, text) => {
-    setup({ first: () => practiceOf({ status, generated_count: 15 }) })
-
-    expect(await screen.findByText(text)).toBeTruthy()
-  })
-
   test('the links are at least 44 px high', async () => {
     setup({ first: () => practiceOf({ status: 'failed', generated_count: 0 }), state: { configure: '/tests/nuevo?documentos=1' } })
     await screen.findByRole('alert')

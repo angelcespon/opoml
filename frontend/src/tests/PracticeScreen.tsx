@@ -12,6 +12,7 @@ import { describeError } from '@/library/errors'
 
 import { describeLimit, STALL_MS, viewOf } from './practice-state'
 import { usePractice } from './queries'
+import { ResultScreen } from './ResultScreen'
 import { Solver } from './Solver'
 import { StartButton } from './StartButton'
 import type { Practice } from './types'
@@ -208,12 +209,7 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
 
       {view.kind === 'in_progress' && <Solver practice={data} receivedAt={practice.dataUpdatedAt} />}
 
-      {view.kind === 'submitted' && (
-        <section aria-label="Test entregado" className="flex flex-col gap-3">
-          <p>Este test ya se ha entregado.</p>
-          <Links />
-        </section>
-      )}
+      {view.kind === 'submitted' && <ResultScreen id={data.id} />}
     </>
   )
 }

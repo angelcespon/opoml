@@ -96,6 +96,22 @@ function mount(options: Options = {}) {
       const found = /\/questions\/(\d+)/.exec(req.path)
       const question = practice.questions.find((q) => q.question_id === Number(found?.[1]))
 
+      if (req.method === 'GET' && req.path.endsWith('/review')) {
+        return {
+          id: 58,
+          status: 'submitted',
+          submit_reason: 'user',
+          submitted_at: SERVER_NOW,
+          penalty_mode: 'standard',
+          option_count: 3,
+          correct: 1,
+          incorrect: 1,
+          unanswered: 1,
+          accuracy_percentage: 33.3,
+          score: 1.7,
+          questions: [],
+        }
+      }
       if (req.method === 'GET') {
         // Questions are shown only once the test is in progress.
         const shown = practice.status === 'in_progress' ? practice.questions : []
@@ -493,7 +509,7 @@ describe('Resolver: guardar respuestas', () => {
     await screen.findByText('Enunciado 1')
     fireEvent.click(option('Opción 1A'))
 
-    expect(await screen.findByText('Este test ya se ha entregado.')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Resultado' })).toBeTruthy()
   })
 
   test('a 404 says the test does not exist, and does not ask again', async () => {
@@ -623,7 +639,7 @@ describe('Resolver: el reloj', () => {
 
     // It worked on the third: no more requests, and the screen moved on.
     expect(server.count('POST', /\/submit$/)).toBe(3)
-    expect(screen.getByText('Este test ya se ha entregado.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Resultado' })).toBeTruthy()
   })
 
   test('if it never gets through it stops and offers to try again; it does not loop for ever', async () => {
@@ -668,7 +684,7 @@ describe('Resolver: el reloj', () => {
     await tick(20_000)
 
     expect(server.count('POST', /\/submit$/)).toBe(1)
-    expect(screen.getByText('Este test ya se ha entregado.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Resultado' })).toBeTruthy()
   })
 
   test('a 404 at zero says the test does not exist', async () => {
@@ -751,7 +767,7 @@ describe('Resolver: entregar', () => {
     expect(server.count('POST', /\/submit$/)).toBe(0) // waiting for the save
 
     gate.resolve(undefined)
-    expect(await screen.findByText('Este test ya se ha entregado.')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Resultado' })).toBeTruthy()
     expect(order).toEqual(['put-start', 'put-end', 'submit'])
     expect(server.count('POST', /\/submit$/)).toBe(1)
   })
@@ -773,6 +789,6 @@ describe('Resolver: entregar', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('No se ha podido entregar el test')
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar la entrega' }))
 
-    expect(await screen.findByText('Este test ya se ha entregado.')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Resultado' })).toBeTruthy()
   })
 })
