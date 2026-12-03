@@ -206,6 +206,7 @@ docker compose --env-file frontend/.env.local --profile app up --build
 - Web interface: http://localhost:8080 (use `localhost`, not `127.0.0.1`: the API only allows that origin).
 - API: http://127.0.0.1:8000/
 - The API reads `.env` when the container starts; the images hold no secrets. Compose removes quotes, but **cuts a value at an unquoted `$`**: write such values in single quotes.
+- The API container receives **the whole `.env`**, including values it does not use, such as the `CHECK_USER_*` credentials of the manual checks. That is acceptable for local testing only: **do not run a deployment this way**; give it only the variables it needs, from the platform's secret store.
 - The `VITE_*` values are written into the JavaScript at build time, so changing them needs `--build`. They are public: never put a secret key there. The build refuses a Supabase secret key, but the value may remain in Docker's build cache: rotate it and run `docker builder prune`.
 - `docker compose config` prints the values of `.env`: do not paste its output anywhere.
 
