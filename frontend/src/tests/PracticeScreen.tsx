@@ -12,6 +12,7 @@ import { describeError } from '@/library/errors'
 
 import { describeLimit, STALL_MS, viewOf } from './practice-state'
 import { usePractice } from './queries'
+import { DeleteButton } from './DeleteButton'
 import { ResultScreen } from './ResultScreen'
 import { Solver } from './Solver'
 import { StartButton } from './StartButton'
@@ -166,6 +167,7 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
           </p>
           <StartButton id={data.id}>Empezar</StartButton>
           <Links configure={configure} />
+          <DeleteButton id={data.id} generated={view.done} />
         </section>
       )}
 
@@ -192,6 +194,7 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
           </p>
           <StartButton id={data.id}>{`Empezar con las ${view.done} que hay`}</StartButton>
           <Links configure={configure} />
+          <DeleteButton id={data.id} generated={view.done} />
         </section>
       )}
 
@@ -204,6 +207,7 @@ function Loaded({ id, configure }: { id: number; configure?: string }) {
             Puedes volver a intentarlo, quizá con más contenido.
           </p>
           <Links configure={configure} />
+          <DeleteButton id={data.id} generated={0} />
         </section>
       )}
 
