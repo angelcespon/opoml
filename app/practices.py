@@ -1,8 +1,8 @@
 # practices.py
 #
-# Tests ("practices"): estimate, create and read. The solution never leaves the
-# server here: no query of this module reads is_correct, distractor_rank, the
-# explanation or the source quote.
+# Tests ("practices"): estimate, create, read, and delete one not started.
+# The solution never leaves the server here: no query of this module reads
+# is_correct, distractor_rank, the explanation or the source quote.
 
 import hashlib
 import json
@@ -10,13 +10,15 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app import generation, jobs, usage
 from app.auth import get_current_user_id
 from app.database import engine
+from app.db_errors import violated_constraint
 from app.me import PLAN_DAILY_LIMITS, UnknownUserError, ensure_profile, madrid_today
 from app.topics import require_topic
 
@@ -521,3 +523,64 @@ def get_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
         submit_reason=practice.submit_reason,
         questions=questions,
     )
+
+
+@router.delete("/practices/{practice_id}", status_code=204)
+def delete_practice(practice_id: Annotated[int, Path(gt=0)], user_id: UserId):
+    """Delete a test that has not been started (ready or failed).
+
+    It gives nothing back: by then the daily reservation is already closed
+    (finalized with what was saved, or released), so there is nothing held to
+    return, and the questions that were generated keep counting for the day.
+    The questions themselves stay; the test's rows (practice_questions,
+    practice_documents) go with it (ON DELETE CASCADE) and its jobs keep their
+    cost (ON DELETE SET NULL on jobs.practice_id).
+    """
+    params = {"id": practice_id, "user_id": user_id}
+
+    with engine.begin() as connection:
+        try:
+            # One statement checks the owner, the state and deletes. If a
+            # start races with it, the row lock makes one of them lose: a
+            # test that has started is no longer ready and is not deleted.
+            deleted = connection.execute(
+                text(
+                    """
+                    DELETE FROM public.practices
+                    WHERE id = :id AND user_id = :user_id
+                      AND status IN ('ready', 'failed')
+                    RETURNING id
+                    """
+                ),
+                params,
+            ).scalar_one_or_none()
+        except IntegrityError as error:
+            # A report (V3) points at this test and has no cascade: the
+            # database refuses, and the answer is a 409, not a 500.
+            if not (violated_constraint(error) or "").startswith("question_reports_"):
+                raise
+
+            raise HTTPException(
+                status_code=409, detail="The test has reports and cannot be deleted"
+            ) from error
+
+        if deleted is None:
+            # Not deleted: it is not yours (or no longer exists), or it is in
+            # a state that cannot be deleted.
+            exists = connection.execute(
+                text(
+                    "SELECT 1 FROM public.practices "
+                    "WHERE id = :id AND user_id = :user_id"
+                ),
+                params,
+            ).scalar_one_or_none()
+
+            if exists is None:
+                raise HTTPException(status_code=404, detail="Test not found")
+
+            raise HTTPException(
+                status_code=409,
+                detail="Only a test that has not been started can be deleted",
+            )
+
+    return Response(status_code=204)
