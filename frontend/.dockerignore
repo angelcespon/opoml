@@ -1,0 +1,14 @@
+# Build context of the web image: an allowlist, like the backend one.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig*.json
+!public
+!src
+!nginx.conf
+
+# Vite bakes .env files into the JavaScript: never let one in, wherever it is.
+**/.env*
+**/*.local
