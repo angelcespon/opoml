@@ -43,6 +43,10 @@ The V0 practice API (questions, attempts), the question importer, and the V1 com
 
 Source citations identify the material used to generate an answer. They do not establish that the material is accurate or up to date.
 
+## License
+
+Released under the [MIT License](LICENSE).
+
 ## Local setup
 
 The commands below target Ubuntu or WSL and require Python 3.12 (backend) and Node 26 (web interface, for example with nvm). You also need a Supabase project and an OpenAI API key.
