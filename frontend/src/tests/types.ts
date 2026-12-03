@@ -61,6 +61,22 @@ export type Result = {
   score: number // out of 10
 }
 
+export type ReviewSource = { document_name: string; page_numbers: number[]; quote: string }
+
+/** A graded question: only after the test is submitted does the browser get one. */
+export type ReviewQuestion = {
+  question_id: number
+  position: number
+  statement: string
+  options: { id: number; content: string }[]
+  selected_option_id: number | null
+  correct_option_id: number
+  is_correct: boolean | null // null: left blank
+  is_flagged: boolean
+  explanation: string
+  sources: ReviewSource[]
+}
+
 /** One test of GET /practices. */
 export type HistoryItem = {
   id: number

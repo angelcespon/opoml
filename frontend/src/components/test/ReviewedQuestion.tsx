@@ -1,7 +1,7 @@
 // A graded question. The solution reaches the browser only in the review of a
 // submitted test.
 
-import { Check, Minus, X } from 'lucide-react'
+import { Check, Flag, Minus, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -22,6 +22,8 @@ type Props = {
   correctId: number
   explanation: string
   sources: Source[]
+  /** The user marked it as doubtful while solving. */
+  flagged?: boolean
 }
 
 function Verdict({ selectedId, correct }: {
@@ -92,6 +94,7 @@ export function ReviewedQuestion({
   correctId,
   explanation,
   sources,
+  flagged = false,
 }: Props) {
   return (
     <Card>
@@ -100,7 +103,15 @@ export function ReviewedQuestion({
           <p className="text-sm text-muted-foreground">Pregunta {position}</p>
           <Verdict selectedId={selectedId} correct={selectedId === correctId} />
         </div>
-        <h3 className="max-w-reading text-lg font-medium">{statement}</h3>
+        {flagged && (
+          <p className="flex items-center gap-2 text-sm text-warning">
+            <Flag aria-hidden className="size-4 shrink-0" />
+            Marcaste esta pregunta como dudosa.
+          </p>
+        )}
+        {/* text-pretty: the base style balances every h3, which cuts a long
+            statement well before the card's edge. */}
+        <h3 className="max-w-reading text-lg font-medium text-pretty">{statement}</h3>
       </CardHeader>
       <CardContent className="flex max-w-reading flex-col gap-3">
         <ul className="flex flex-col gap-3">

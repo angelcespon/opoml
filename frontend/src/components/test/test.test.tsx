@@ -197,6 +197,33 @@ describe('review', () => {
     return screen.getAllByRole('listitem')
   }
 
+  test('a long statement is not balanced: the base style balances every h3, which cuts it short', () => {
+    reviewed(1)
+
+    expect(screen.getByRole('heading', { level: 3 }).className).toContain('text-pretty')
+  })
+
+  test('a doubtful question says so inside its card, and only then', () => {
+    const { rerender } = render(
+      <ReviewedQuestion
+        position={1} statement="¿?" options={OPTIONS} selectedId={1}
+        correctId={2} explanation="porque sí" sources={[]} flagged
+      />,
+    )
+
+    const note = screen.getByText('Marcaste esta pregunta como dudosa.')
+
+    expect(note.closest('[data-slot="card"]')).not.toBeNull()
+
+    rerender(
+      <ReviewedQuestion
+        position={1} statement="¿?" options={OPTIONS} selectedId={1}
+        correctId={2} explanation="porque sí" sources={[]}
+      />,
+    )
+    expect(screen.queryByText('Marcaste esta pregunta como dudosa.')).toBeNull()
+  })
+
   test('shows every option, marking the right one and yours', () => {
     const [first, second, third] = reviewed(1)
     expect(first.textContent).toBe('Tu respuestauno')

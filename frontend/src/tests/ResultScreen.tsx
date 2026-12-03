@@ -80,6 +80,9 @@ export function ResultScreen({ id }: { id: number }) {
         </CardContent>
       </Card>
       <div className="flex flex-wrap gap-x-6">
+        <Link to={`/tests/${id}/revision`} className={link}>
+          Revisar las respuestas
+        </Link>
         <Link to="/" className={link}>
           Ir a Inicio
         </Link>

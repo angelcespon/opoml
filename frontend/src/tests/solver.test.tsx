@@ -542,6 +542,19 @@ describe('Resolver: no solution before submitting', () => {
     expect(document.body.innerHTML).not.toContain('is_correct')
   })
 
+  test('while the test is open the review (the only place with solutions) is never asked for', async () => {
+    const { server, queryClient } = mount()
+
+    await screen.findByText('Enunciado 1')
+    fireEvent.click(option('Opción 1A'))
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    await settle()
+
+    expect(server.calls.filter((call) => call.path.endsWith('/review'))).toEqual([])
+    expect(queryClient.getQueryState(['review-detail', 58])).toBeUndefined()
+    expect(queryClient.getQueryState(['review', 58])).toBeUndefined()
+  })
+
   test('after answering, still nothing: the answer from the server is not kept either', async () => {
     const { queryClient } = mount({ hostile: true })
 

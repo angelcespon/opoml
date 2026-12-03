@@ -7,6 +7,7 @@ import { useApi } from '@/lib/api-context'
 
 import { readPractice } from './practice-parse'
 import { readResult } from './result-parse'
+import { readReviewQuestions } from './review-parse'
 import { selectionKey } from './selection'
 import type { Estimate, HistoryItem, Selection } from './types'
 
@@ -105,6 +106,30 @@ export function useResult(id: number) {
       }
 
       return result
+    },
+    staleTime: Infinity,
+  })
+}
+
+/**
+ * The questions of a submitted test with their solutions, for the review.
+ * It is its own query, read only when the review is opened, so the result
+ * screen keeps no solution. The server sends it only for a submitted test
+ * (409 otherwise).
+ */
+export function useReview(id: number) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: ['review-detail', id],
+    queryFn: async () => {
+      const questions = readReviewQuestions(await api<unknown>(`/practices/${id}/review`))
+
+      if (!questions) {
+        throw new ApiError(200, 'La API ha respondido algo inesperado.')
+      }
+
+      return questions
     },
     staleTime: Infinity,
   })

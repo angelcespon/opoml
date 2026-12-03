@@ -186,10 +186,11 @@ describe('Resultado', () => {
     expect(await screen.findByText(/Sin penalización: los errores no restan/)).toBeTruthy()
   })
 
-  test('has ways out, and no button to review yet', async () => {
+  test('has a link to the review and ways out', async () => {
     mount(served(reviewOf()))
     await screen.findByRole('heading', { name: 'Resultado' })
 
+    expect(screen.getByRole('link', { name: 'Revisar las respuestas' }).getAttribute('href')).toBe('/tests/58/revision')
     expect(screen.getByRole('link', { name: 'Ir a Inicio' }).getAttribute('href')).toBe('/')
     expect(screen.getByRole('link', { name: 'Ir a la biblioteca' }).getAttribute('href')).toBe('/biblioteca')
     for (const link of screen.getAllByRole('link')) expect(link.className).toContain('min-h-11')
