@@ -1,20 +1,20 @@
 # OpoML
 
-OpoML is a backend for competitive exam preparation. Students upload their study documents and take multiple-choice tests generated and reviewed by AI, with source references. V2 is turning this into a multi-user web application.
+OpoML is an application for competitive exam preparation. Students upload their study documents and take multiple-choice tests generated and reviewed by AI, with source references. It is a multi-user web application: a FastAPI backend (this folder) and a web interface (`frontend/`).
 
-The project uses Python, FastAPI, PostgreSQL, pgvector, and the OpenAI API.
+The backend uses Python, FastAPI, PostgreSQL, pgvector, Supabase (Auth and Storage), and the OpenAI API. The web interface uses React, Vite, TypeScript, and Tailwind.
 
 ## Roadmap
 
 - **V0:** backend, database, automated tests, and performance tracking.
 - **V1:** document-based answers and question generation with source references.
-- **V2:** web interface and user pilot.
-- **V3:** systematic evaluation of retrieval, answers, citations, and generated questions.
+- **V2:** multi-user web application: login, library, test generation, solving, result, and review.
+- **V3:** pilot with real users, reporting of questions, and systematic evaluation of retrieval, answers, citations, and generated questions.
 - **V4:** ML-based personalization.
 
 ## Current features
 
-### V2 foundation (in progress)
+### Foundation
 
 - Versioned PostgreSQL schema in `supabase/migrations/` (documents, topics, questions, practices, jobs, per-user daily usage), with row-level security enabled.
 - Supabase Auth: the API verifies the access token with the project's public keys (JWKS).
@@ -28,11 +28,13 @@ The V0 practice API (questions, attempts), the question importer, and the V1 com
 - Organize documents in folders.
 - Generate tests of up to 100 questions, reviewed by a second model, with a daily limit.
 - Take them with an optional time limit and penalty, then review answers, explanations, and sources.
+- Delete a test that has not been started.
+- The web interface in `frontend/` covers all of the above: login, library, folders, generating a test, solving it one question at a time, its result, and its review with filters.
 
 ## Limitations
 
-- There is no web interface yet, and the API is not deployed.
-- Not built yet: immediate correction, custom penalty, reporting a question, reusing or repeating questions, completing a partial test, and a statistics endpoint (statistics are already recorded).
+- Nothing is deployed and there is no deployment guide yet: the project runs locally.
+- Not built yet: immediate correction, custom penalty, reporting a question, reusing or repeating questions, completing a partial test, a list view of the solving screen, a full paginated history, and a statistics endpoint (statistics are already recorded).
 - Only text-based PDFs: there is no OCR, and complex layouts may be extracted in the wrong order.
 - Generated content can contain mistakes. The automated review checks questions and options against their source, not the explanations, and its judgment varies between runs.
 - A test may get fewer questions than requested, especially from short documents.
@@ -43,7 +45,7 @@ Source citations identify the material used to generate an answer. They do not e
 
 ## Local setup
 
-The commands below target Ubuntu or WSL and require Python 3.12.
+The commands below target Ubuntu or WSL and require Python 3.12 (backend) and Node 26 (web interface, for example with nvm). You also need a Supabase project and an OpenAI API key.
 
 From the repository root:
 
@@ -103,9 +105,15 @@ Do not commit `.env`, `.env.test`, or files under `data/`. Configuration templat
 
 The schema is defined by timestamped migrations in `supabase/migrations/`, applied in filename order. Never edit a migration that has already been applied; add a new one.
 
-Each migration is tested first against the local `opoml_test` database (see below) and only then applied to Supabase, for example with the Supabase CLI (`supabase link`, then `supabase db push`).
+Each migration is tested first against the local `opoml_test` database (see below) and only then applied to Supabase.
+
+Apply them by pasting each file, in filename order, into the Supabase SQL Editor (dashboard → SQL Editor → New query → Run). The migrations of this project were applied that way, so the Supabase CLI has no migration history: **do not run `supabase db push`**, because it would try to apply all of them again, including the one that drops tables.
 
 **Warning:** the first migration, `20261117000000_drop_v1_schema.sql`, drops the V1 tables. Do not apply it to a database whose V0/V1 data you want to keep.
+
+### Users
+
+Users are managed by Supabase Auth. Public sign-up is meant to be off: in the Supabase dashboard, under Authentication, turn off new sign-ups and create each account by hand (Users → Add user, with email and password). The first authenticated `GET /me` creates the user's profile.
 
 ## Run the API
 
@@ -117,6 +125,19 @@ python -m uvicorn app.main:app --reload
 
 - API: http://127.0.0.1:8000/
 - Interactive documentation: http://127.0.0.1:8000/docs
+
+## Run the web interface
+
+The web interface needs the API running and `FRONTEND_ORIGINS=http://localhost:5173` in the API's `.env`. In another terminal:
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev      # http://localhost:5173
+```
+
+Fill in `frontend/.env.local`: `VITE_SUPABASE_URL` (the project URL), `VITE_SUPABASE_ANON_KEY` (the public "anon" or "publishable" key), and `VITE_API_URL` (where the API runs, `http://127.0.0.1:8000` above). Everything in that file ends up in the browser: never put the `service_role` key or any other secret in it (the web reports a secret key as a configuration error). Sign in with an account created in Supabase (see "Users").
 
 ### Endpoints
 
@@ -139,6 +160,7 @@ python -m uvicorn app.main:app --reload
 | POST | `/practices` | Create a test: `{"document_ids": [...], "topic_ids": [...], "question_count": 1-100, "option_count": 3-5, "time_limit_seconds": 1-10800 or null, "penalty_mode": "none" or "standard"}`. Returns `202`; generation runs in the background. |
 | GET | `/practices?status=&limit=&offset=` | The user's tests, newest first, with their results. |
 | GET | `/practices/{id}` | State, progress, deadline and server time; the questions without the solution. |
+| DELETE | `/practices/{id}` | Delete a test that has not been started (`ready` or `failed`; `409` otherwise). Returns `204`. |
 | POST | `/practices/{id}/start` | Start a ready test; the clock starts here. |
 | PUT | `/practices/{id}/questions/{question_id}/answer` | Save `{"option_id": n}`, or remove it with `null`. |
 | PATCH | `/practices/{id}/questions/{question_id}` | Flag as doubtful `{"is_flagged": true}`. |
@@ -154,6 +176,7 @@ Every route except `/` requires `Authorization: Bearer <Supabase access token>`.
 - **Daily limit:** 100 questions per day (Europe/Madrid). They are reserved atomically when the test is created (`429` with `remaining`) and settled when generation ends: only the questions actually stored count, and they are never refunded.
 - **Question generation:** up to four chunks at a time, drawn uniformly at random. Each yields two candidates with five options; code checks their structure (no crossed answers such as "all of the above") and their statements (no references to the source text, no law that the chunk does not name), a second model solves them without seeing the marked answer, and the best accepted one that is not a duplicate is stored. The file name is never sent to the models. Chunks that yield nothing are replaced; once no untried chunk is left, those whose candidates were all rejected get one more try (at most three times the chunks needed, second tries included). The test shows 3, 4, or 5 options: the correct one plus the most plausible distractors.
 - **Partial and failed tests:** with at least one question the test is `ready`, even if fewer than requested; with none it is `failed`. OpenAI errors are retried by the background job, which only generates what is missing.
+- **Deleting a test:** only a `ready` or `failed` test can be deleted. It gives nothing back to the daily limit (its reservation was already closed, and the questions that were generated keep counting). The generated questions stay in the database; only the test's own rows go, and the cost of its generation job is kept. A test that has a report cannot be deleted (`409`). Repeating the request answers `404`.
 - **Duplicates:** an identical statement in the same document is always discarded. Similarity by embeddings exists but is off until its threshold is calibrated (`DUPLICATE_SIMILARITY_THRESHOLD` in `app/generation.py`).
 - **Time limit of a new test:** leaving `time_limit_seconds` out and sending `null` are different. Left out, the test takes the user's preferred time from the profile (which may be no limit). `null` means no limit for this test, whatever the profile says. `penalty_mode` left out (or `null`) takes the profile's.
 - **Taking a test:** with a time limit the questions are hidden until the test starts. Answers are only accepted while it is in progress and before the deadline (`409` otherwise). A test past its deadline counts as submitted by timeout, at the deadline; it is graded by the first write on it, its review, or the watchdog (reads write nothing). Submitting twice returns the same result.
@@ -173,6 +196,7 @@ These scripts read everything from `.env` and never print its values. Besides th
 | `bash scripts/check_me.sh` | A real access token against `GET /me`. |
 | `python scripts/check_storage.py` | Upload, download, signed URL, privacy, and deletion in Storage. |
 | `python scripts/check_generation.py [file.pdf] [--questions N] [--keep]` | PDF upload and test generation with the real OpenAI API (costs money; the text is sent to OpenAI). Prints each chunk, its discarded candidates, and its best question. |
+| `python scripts/check_attempt.py [--practice N] [--expire]` | Taking a test that is already generated, end to end (start, answer, submit, review, timer with `--expire`). Costs nothing at OpenAI, but it submits that test for good and changes the test account's statistics. |
 | `python scripts/list_similar_questions.py` | The most similar question pairs of the test user, to calibrate the duplicate threshold. |
 
 ## Tests
@@ -263,5 +287,14 @@ python -m pytest tests/ -v
 ```
 
 Uvicorn does not need to be running. Endpoint tests use FastAPI's `TestClient`.
+
+### Web interface tests
+
+```bash
+cd frontend
+npm test         # vitest, no API or Supabase needed
+npm run lint
+npm run build    # type-checks and builds
+```
 
 Passing tests verify the covered software behavior; they do not establish the factual quality of generated content.
