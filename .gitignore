@@ -5,3 +5,13 @@ __pycache__/
 .env
 .env.test
 /data/
+/experiment/
+
+# Local working notes (design, progress, study notes): not published
+/ESTUDIAR.md
+/docs/
+
+# Frontend
+node_modules/
+frontend/dist/
+.env.local

@@ -1,0 +1,67 @@
+# For running and testing locally, not for deployment. Every port is published
+# on 127.0.0.1 only. Two independent profiles:
+#
+#   app   the API and the web interface
+#   test  a throwaway PostgreSQL for the integration tests
+#
+# Always pass --env-file (see the README): without it Compose reads the .env of
+# the API to fill in the ${...} below.
+name: opoml
+
+# No privileges, and nothing writable but /tmp.
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  api:
+    <<: *hardened
+    profiles: [app]
+    build: .
+    # The secrets, given to the container when it starts; never in the image.
+    env_file: ${API_ENV_FILE:-.env}
+    environment:
+      # Overrides the .env value, which is the development server's.
+      FRONTEND_ORIGINS: http://localhost:8080
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  web:
+    <<: *hardened
+    profiles: [app]
+    build:
+      context: frontend
+      # PUBLIC values only: they end up in the JavaScript.
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+        VITE_API_URL: ${VITE_API_URL:-http://127.0.0.1:8000}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  db:
+    profiles: [test]
+    image: pgvector/pgvector:pg16
+    environment:
+      # Empty values are not an error here: Compose reads this even when only
+      # the app is started. The image refuses to start with an empty password.
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:-}
+      TEST_DB_PASSWORD: ${TEST_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5433:5432"
+    # In memory: stopping the container throws the data away.
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./docker/db-init.sh:/docker-entrypoint-initdb.d/10-opoml.sh:ro
+    healthcheck:
+      # Over TCP: while it initialises, the server listens on a socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "opoml_test_user", "-d", "opoml_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

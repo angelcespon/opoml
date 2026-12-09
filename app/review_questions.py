@@ -1,6 +1,5 @@
 # review_questions.py
 
-import argparse
 import json
 import os
 from pathlib import Path
@@ -21,9 +20,20 @@ For each question:
 - Check every alternative: missing information does not prove it false.
 - Preserve scope, subjects, prerequisites, exceptions, negations,
   and logical relationships.
-- Verify document and article attribution. Do not infer article ownership
-  from the containing document's filename.
+- Reject a statement that attributes a law or article the sources do not
+  show the passage to belong to.
 - Reject ambiguous, unsupported, misleading, or incomplete questions.
+- Reject a statement that is ambiguous to a student who cannot see the
+  sources and so does not know which norm is meant: "esta Ley", "el
+  artículo anterior", or a rule that could differ between norms with nothing
+  in the statement to pin it down. Not naming the law is not a fault by
+  itself.
+- Reject questions whose distractors give themselves away by their wording:
+  absolute qualifiers, or a length, style, or grammar unlike the rest.
+- Reject questions about a preamble, a statement of motives (exposición de
+  motivos), a table of contents, or an index.
+- Reject questions where the option you select stands out as clearly longer
+  or more detailed than the others.
 - Reject obviously absurd distractors and questions that repeat knowledge
   already tested by an earlier question.
 
@@ -39,6 +49,11 @@ Accept only when the question has one defensible answer, supported
 attribution, useful distractors, and sufficient evidence.
 For rejected questions, explain concrete issues in Spanish.
 For accepted questions, return issues=[].
+
+In distractor_order, list the option numbers of every option other than your
+selected one, from the most plausible (hardest to rule out for a student who
+studied superficially) to the least plausible. Use [] if you selected none.
+In score, rate the overall question quality from 1 (poor) to 5 (excellent).
 
 Return exactly one review per question_number.
 Do not rewrite questions or assume any target acceptance rate.
@@ -78,7 +93,6 @@ def review_questions(context: dict, batch: dict) -> dict:
         raise RuntimeError("OpenAI configuration is missing.")
 
     payload = {
-        "document_name": context["document"]["filename"],
         "sources": [
             {
                 "source_id": source["source_id"],
@@ -187,6 +201,18 @@ def review_questions(context: dict, batch: dict) -> dict:
                 "por el generador."
             )
 
+        if review_item.accepted and selected_number is not None:
+            wrong_numbers = [
+                number
+                for number in range(1, len(question["options"]) + 1)
+                if number != selected_number
+            ]
+
+            if sorted(review_item.distractor_order) != wrong_numbers:
+                issues.append(
+                    "El orden de los distractores no es válido."
+                )
+
         source_id = review_item.evidence_source_id
         quote = review_item.evidence_quote
 
@@ -232,47 +258,3 @@ def review_questions(context: dict, batch: dict) -> dict:
             else None
         ),
     }
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Review a saved question batch against its sources."
-    )
-    parser.add_argument("context_path", type=Path)
-    parser.add_argument("batch_path", type=Path)
-    args = parser.parse_args()
-
-    for path in (args.context_path, args.batch_path):
-        if not path.is_file():
-            parser.error(f"File not found: {path}")
-
-    output_path = args.batch_path.with_name(
-        f"{args.batch_path.stem}_review.json"
-    )
-
-    if output_path.exists():
-        parser.error(
-            f"Review already exists: {output_path}. "
-            "Rename it before running another review."
-        )
-
-    context = json.loads(
-        args.context_path.read_text(encoding="utf-8")
-    )
-    batch = json.loads(
-        args.batch_path.read_text(encoding="utf-8")
-    )
-
-    result = review_questions(context, batch)
-
-    output_path.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    print("Review saved to:", output_path)
-
-
-if __name__ == "__main__":
-    main()

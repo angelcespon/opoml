@@ -1,0 +1,4 @@
+# Known false positives of gitleaks, one fingerprint per line.
+# Both are the made-up key that proves the web build refuses secret keys.
+fcf5c4a8aabe782e389e1b6349495811b191e564:frontend/src/secret-guard.test.ts:generic-api-key:21
+fcf5c4a8aabe782e389e1b6349495811b191e564:scripts/smoke_docker.sh:generic-api-key:91

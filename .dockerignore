@@ -1,0 +1,5 @@
+# Build context of the backend image: an allowlist. Everything is left out,
+# including .env files, unless it is named here.
+*
+!requirements.txt
+!app/*.py

@@ -1,20 +1,7 @@
 # schemas.py
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Self
-from datetime import datetime
 
-class TopicCreate(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        str_strip_whitespace=True
-    )
-    name: str = Field(min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=500)
-
-class TopicRead(BaseModel):
-    id: int
-    name: str
-    description: str | None
 
 class QuestionOptionCreate(BaseModel):
     model_config = ConfigDict(
@@ -54,158 +41,6 @@ class QuestionContent(BaseModel):
         return self
 
 
-class QuestionCreate(QuestionContent):
-    topic_id: int = Field(gt=0)
-class QuestionOptionCreated(BaseModel):
-    id: int
-    position: int
-    content: str
-    is_correct: bool
-
-
-class QuestionCreated(BaseModel):
-    id: int
-    topic_id: int
-    statement: str
-    explanation: str | None
-    options: list[QuestionOptionCreated]
-
-class QuestionOptionRead(BaseModel):
-    id: int
-    position: int
-    content: str
-
-
-class QuestionRead(BaseModel):
-    id: int
-    topic_id: int
-    statement: str
-    options: list[QuestionOptionRead]
-
-
-class AttemptAnswerCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    question_id: int = Field(gt=0)
-    selected_option_id: int | None = Field(
-        default=None,
-        gt=0,
-    )
-
-
-class AttemptCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    answers: list[AttemptAnswerCreate] = Field(
-        min_length=1,
-        max_length=100,
-    )
-
-    @model_validator(mode="after")
-    def require_unique_questions(self) -> Self:
-        question_ids = [
-            answer.question_id
-            for answer in self.answers
-        ]
-
-        if len(question_ids) != len(set(question_ids)):
-            raise ValueError(
-                "Una pregunta no puede aparecer varias veces "
-                "en la misma práctica."
-            )
-
-        return self
-
-class AttemptRead(BaseModel):
-    id: int
-    submitted_at: datetime
-    total_questions: int
-    correct_answers: int
-    incorrect_answers: int
-    unanswered_questions: int
-    accuracy_percentage: float
-
-class TopicPerformanceRead(BaseModel):
-    topic_id: int
-    attempt_count: int
-    total_questions: int
-    correct_answers: int
-    incorrect_answers: int
-    unanswered_questions: int
-    accuracy_percentage: float | None
-
-
-class QuestionSourceRead(BaseModel):
-    document_id: int
-    filename: str
-    chunk_id: int
-    chunk_number: int
-    page_numbers: list[int]
-
-
-class AttemptAnswerRead(BaseModel):
-    question_id: int
-    statement: str
-    selected_option_id: int | None
-    selected_option_content: str | None
-    is_correct: bool
-    correct_option_id: int | None
-    correct_option_content: str | None
-    explanation: str | None
-    sources: list[QuestionSourceRead] = Field(default_factory=list)
-
-
-class AttemptReviewRead(AttemptRead):
-    answers: list[AttemptAnswerRead]
-
-
-class DocumentAsk(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        str_strip_whitespace=True,
-    )
-
-    question: str = Field(min_length=1, max_length=2000)
-    top_k: int = Field(default=5, ge=1, le=20)
-
-
-class DocumentSource(BaseModel):
-    source_id: str
-    document_id: int
-    filename: str
-    chunk_id: int
-    chunk_number: int
-    page_numbers: list[int]
-
-
-class GenerationUsage(BaseModel):
-    input_tokens: int
-    cached_input_tokens: int
-    uncached_input_tokens: int
-    output_tokens: int
-
-
-class DocumentAnswerUsage(BaseModel):
-    embedding_model: str
-    embedding_input_tokens: int
-    generation_model: str
-    generation: GenerationUsage | None
-
-
-class DocumentAnswer(BaseModel):
-    document_id: int
-    question: str
-    answer: str
-    sources: list[DocumentSource]
-    usage: DocumentAnswerUsage
-
-class QuestionGenerateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    question_count: int = Field(default=1, ge=1, le=100)
-    option_count: int = Field(default=3, ge=3, le=5)
-
-
 class GeneratedQuestion(QuestionContent):
     explanation: str = Field(min_length=1, max_length=10000)
     source_ids: list[str] = Field(min_length=1)
@@ -229,30 +64,30 @@ class GeneratedQuestion(QuestionContent):
         return self
 
 
-class QuestionGenerationResult(BaseModel):
+class OptionDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    question: GeneratedQuestion | None
-    reason: str | None
+    content: str
+    is_correct: bool
 
-    @model_validator(mode="after")
-    def require_consistent_result(self) -> Self:
-        if self.question is None:
-            if self.reason is None or not self.reason.strip():
-                raise ValueError(
-                    "A reason is required when no question is generated."
-                )
-        elif self.reason is not None:
-            raise ValueError(
-                "reason must be null when a question is generated."
-            )
 
-        return self
+class QuestionDraft(BaseModel):
+    """What the generator returns, before validation. It has no content rules
+    on purpose: each draft is validated on its own (as a GeneratedQuestion),
+    so one bad candidate does not discard the whole batch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    statement: str
+    explanation: str
+    options: list[OptionDraft]
+    source_ids: list[str]
+
 
 class QuestionBatchResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    questions: list[GeneratedQuestion] = Field(max_length=5)
+    questions: list[QuestionDraft] = Field(max_length=5)
     reason: str | None
 
     @model_validator(mode="after")
@@ -282,6 +117,11 @@ class QuestionReview(BaseModel):
     accepted: bool
     issues: list[str]
 
+    # Option numbers of the wrong options, from most to least plausible.
+    distractor_order: list[int]
+    # Overall quality, used to pick the best candidate.
+    score: int = Field(ge=1, le=5)
+
     @model_validator(mode="after")
     def require_consistent_verdict(self) -> Self:
         if self.accepted:
@@ -300,6 +140,11 @@ class QuestionReview(BaseModel):
                     "Accepted questions require an answer and evidence."
                 )
 
+            if not self.distractor_order:
+                raise ValueError(
+                    "Accepted questions require a distractor ranking."
+                )
+
         elif not self.issues:
             raise ValueError(
                 "Rejected questions must include an issue."
@@ -312,11 +157,3 @@ class QuestionBatchReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reviews: list[QuestionReview]
-
-
-class QuestionGenerateBatchRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    topic_id: int = Field(gt=0)
-    question_count: int = Field(default=3, ge=1, le=5)
-    option_count: int = Field(default=3, ge=3, le=5)
